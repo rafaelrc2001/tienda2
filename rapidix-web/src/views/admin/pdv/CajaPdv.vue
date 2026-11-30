@@ -460,7 +460,7 @@ async function atender(encontrado: ClientePdv): Promise<void> {
 
 /**
  * Lo que la tienda del turno puede vender de cada producto. Un agotado —sin
- * existencias en esta tienda o deshabilitado en Productos— tiene tope cero.
+ * existencias en esta tienda o deshabilitado en su PDV → Inventario— tiene tope cero.
  */
 const topes = computed(() => {
   const mapa = new Map<string, number>()

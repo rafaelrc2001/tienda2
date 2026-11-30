@@ -268,8 +268,11 @@ export class CarritoService {
    * Los precios NUNCA vienen del cliente: llegan solo `productoId` y
    * `cantidad`, y el importe se calcula aqui. Con Decimal, no con numeros de
    * coma flotante.
+   *
+   * `tiendaId` es la tienda de la que sale el pedido (recoger o mostrador):
+   * ahi lo agotado lo dice su interruptor (`agotadosDe`).
    */
-  async resolver(items: LineaCarritoDto[]): Promise<CarritoResuelto> {
+  async resolver(items: LineaCarritoDto[], tiendaId?: string | null): Promise<CarritoResuelto> {
     const ids = [...new Set(items.map((i) => i.productoId))];
     // Un producto eliminado cuenta como faltante: sigue en la tabla por el
     // historial, pero ya no se vende.
@@ -283,7 +286,8 @@ export class CarritoService {
       throw new NotFoundException(`Hay ${faltantes.length} producto(s) que ya no existen.`);
     }
 
-    const agotados = productos.filter((p) => p.agotado);
+    const agotadosIds = await this.agotadosDe(productos, tiendaId);
+    const agotados = productos.filter((p) => agotadosIds.has(p.id));
     if (agotados.length > 0) {
       throw new ConflictException(
         `Estos productos están agotados: ${agotados.map((p) => p.nombre).join(', ')}.`,
@@ -316,7 +320,11 @@ export class CarritoService {
    * un 409 no le sirve de nada. Un producto borrado de la base desaparece de
    * la lista y deja solo su aviso.
    */
-  async resolverTolerante(items: LineaCarritoDto[]): Promise<CarritoTolerante> {
+  async resolverTolerante(
+    items: LineaCarritoDto[],
+    /** Como en `resolver`. */
+    tiendaId?: string | null,
+  ): Promise<CarritoTolerante> {
     const ids = [...new Set(items.map((i) => i.productoId))];
     // Un producto eliminado cuenta como faltante: sigue en la tabla por el
     // historial, pero ya no se vende.
@@ -340,13 +348,18 @@ export class CarritoService {
       cantidades.set(item.productoId, (cantidades.get(item.productoId) ?? 0) + item.cantidad);
     }
 
+    const agotadosIds = await this.agotadosDe(productos, tiendaId);
     const disponibles: LineaResuelta[] = [];
     const agotadas: LineaResuelta[] = [];
     for (const p of productos) {
       const linea = CarritoService.lineaDe(p, cantidades.get(p.id) as number);
-      if (p.agotado) {
+      if (agotadosIds.has(p.id)) {
         agotadas.push(linea);
-        avisos.push(`${p.nombre} ya no está disponible`);
+        avisos.push(
+          tiendaId
+            ? `${p.nombre} está agotado en esta tienda`
+            : `${p.nombre} ya no está disponible`,
+        );
       } else {
         disponibles.push(linea);
       }
@@ -360,6 +373,33 @@ export class CarritoService {
       categorias: [...new Set(disponibles.map((l) => l.categoria))],
       avisos,
     };
+  }
+
+  /**
+   * Los productos que no se pueden pedir por estar agotados.
+   *
+   * Sin tienda es el `agotado` del producto, el de bodega. Con tienda es su
+   * interruptor de PDV -> Inventario y nada mas: el `agotado` global sigue al
+   * saldo de bodega y no dice nada de su anaquel. Lo que la tienda no tiene
+   * en piezas lo dice aparte `TiendasService.faltantes`.
+   */
+  /**
+   * La tienda que manda el carrito al recoger, si sigue activa. Una apagada
+   * (o ninguna) es bodega, igual que en el catalogo (`TiendasService.activa`).
+   */
+  async tiendaActiva(tiendaId: string | undefined): Promise<string | null> {
+    return (await this.tiendas.activa(tiendaId))?.id ?? null;
+  }
+
+  private async agotadosDe(
+    productos: { id: string; agotado: boolean }[],
+    tiendaId?: string | null,
+  ): Promise<Set<string>> {
+    if (!tiendaId) return new Set(productos.filter((p) => p.agotado).map((p) => p.id));
+    return this.tiendas.deshabilitados(
+      tiendaId,
+      productos.map((p) => p.id),
+    );
   }
 
   /**
@@ -377,13 +417,13 @@ export class CarritoService {
    *
    * Un carrito vacio no es un error: vale cero.
    */
-  async subtotalDe(items: LineaCarritoDto[]): Promise<SubtotalCarritoDto> {
+  async subtotalDe(items: LineaCarritoDto[], tiendaId?: string): Promise<SubtotalCarritoDto> {
     if (items.length === 0) {
       return { items: [], subtotal: 0, cashbackEstimado: 0, metas: null, avisos: [] };
     }
 
     const [carrito, config, porcentaje] = await Promise.all([
-      this.resolverTolerante(items),
+      this.resolverTolerante(items, await this.tiendaActiva(tiendaId)),
       this.configuracion.obtener(),
       this.cashback.porcentajePara(),
     ]);
@@ -553,8 +593,11 @@ export class CarritoService {
   async previsualizar(
     clienteId: string,
     dto: PrevisualizarCarritoDto,
-    /** Venta en el punto de venta: la tienda esta abierta si hay un cajero cobrando. */
-    enMostrador = false,
+    /**
+     * Venta en el punto de venta: la tienda del turno. Esta abierta si hay un
+     * cajero cobrando, y lo agotado lo dice su interruptor.
+     */
+    tiendaDelMostrador: string | null = null,
     /**
      * El saldo con el que se mide el monedero en lugar del guardado: al
      * corregir un pedido del PDV, el que le quedara al cancelar el equivocado.
@@ -568,8 +611,17 @@ export class CarritoService {
     ]);
     const saldoBilletera = saldoEnLugarDelGuardado ?? saldoGuardado;
     const metodoEntrega = dto.metodoEntrega ?? MetodoEntrega.DOMICILIO;
+    const enMostrador = tiendaDelMostrador !== null;
 
-    const carrito = await this.resolverTolerante(dto.items);
+    // La tienda se resuelve antes que el carrito: de ella depende que cuenta
+    // como agotado. Sin tienda (a domicilio, o sin tiendas activas) es bodega.
+    const recogida =
+      !enMostrador && metodoEntrega === MetodoEntrega.TIENDA
+        ? await this.tiendas.resolverRecogida(dto.tiendaId)
+        : null;
+    const tiendaDelPedido = tiendaDelMostrador ?? recogida?.tienda?.id ?? null;
+
+    const carrito = await this.resolverTolerante(dto.items, tiendaDelPedido);
     const avisos = [...carrito.avisos];
 
     // A domicilio manda el horario general; al recoger, el de la tienda (abajo).
@@ -586,8 +638,7 @@ export class CarritoService {
     // de dejar que el cliente choque con el 409 de POST /pedidos. En mostrador
     // no aplica: la tienda es la del turno y su faltante lo revisa el PDV.
     let recogidaLista = true;
-    if (!enMostrador && metodoEntrega === MetodoEntrega.TIENDA) {
-      const recogida = await this.tiendas.resolverRecogida(dto.tiendaId);
+    if (recogida) {
       if (recogida.error) {
         // Que falte elegirla no se avisa arriba, a peticion del negocio: el
         // selector ya dice "Elige tienda" y confirmar sigue bloqueado.

@@ -218,6 +218,8 @@ export type DatosDelPedido = Omit<CrearPedidoDto, 'aceptaTerminos'>;
 /** Un pedido que no hace el cliente desde la app, sino un cajero en el punto de venta. */
 export interface VentaEnMostrador {
   turnoId: string;
+  /** La tienda del turno: lo que ella deshabilito no se vende en su mostrador. */
+  tiendaId: string;
   /** Quien lo capturo: firma la bitacora en lugar del cliente. */
   cajero: ActorDeBitacora;
   /** Va en el primer renglon de su bitacora: p. ej. a que pedido corrige. */
@@ -310,7 +312,11 @@ export class PedidosService {
     const porcentajeCashback = await this.cashback.porcentajePara(duenioId);
 
     const confirmar = async (tx: Prisma.TransactionClient): Promise<PedidoDto> => {
-      const carrito = await this.carrito.resolver(dto.items);
+      // Saliendo de una tienda, lo agotado lo dice su interruptor y no el de bodega.
+      const carrito = await this.carrito.resolver(
+        dto.items,
+        mostrador?.tiendaId ?? tiendaDeRecogida?.id,
+      );
       const subtotal = carrito.subtotal;
 
       let descuento = new Decimal(0);

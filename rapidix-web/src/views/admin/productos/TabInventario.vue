@@ -173,7 +173,7 @@ const conteo = computed(() => ({
               <span
                 v-if="fila.deshabilitado"
                 class="deshabilitado"
-                title="Interruptor «Habilitar» apagado en Productos"
+                title="La tienda lo puso agotado en PDV → Inventario"
               >
                 Deshabilitado
               </span>

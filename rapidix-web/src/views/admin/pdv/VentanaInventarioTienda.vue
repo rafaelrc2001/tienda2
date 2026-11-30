@@ -11,6 +11,10 @@
  * transferencias y baja con lo que el punto de venta entrega. Entre que un
  * pedido se confirma y se entrega sus piezas siguen en el anaquel pero ya
  * están comprometidas: por eso la tabla separa inventario físico y apto para venta (ATP).
+ *
+ * Lo único que se toca aquí es el interruptor de cada producto: la tienda lo
+ * pone agotado o a la venta solo para ella. El «Habilitar» de Productos es el
+ * de bodega y ya no apaga nada en las tiendas.
  */
 import { computed, onMounted, ref } from 'vue'
 import { ErrorApi, http } from '@/api/http'
@@ -98,6 +102,36 @@ async function cargar(): Promise<void> {
     error.value = fallo instanceof ErrorApi ? fallo.message : 'No pudimos cargar el inventario.'
   } finally {
     cargando.value = false
+  }
+}
+
+/** Productos cuyo interruptor va en camino: se apaga para no mandar dos cambios cruzados. */
+const cambiando = ref(new Set<string>())
+
+/**
+ * Enciende o pone agotado el producto solo en esta tienda. Se pinta antes de
+ * que responda la API y se deshace si falla: el interruptor no debe mentir.
+ */
+async function alternarHabilitado(existencia: ExistenciaTienda): Promise<void> {
+  const habilitado = !existencia.habilitado
+  existencia.habilitado = habilitado
+  cambiando.value.add(existencia.productoId)
+  try {
+    const fila = await http.patch<ExistenciaTienda>(
+      `/admin/pdv/tiendas/${props.tienda.id}/inventario/${existencia.productoId}`,
+      { habilitado },
+    )
+    Object.assign(existencia, fila)
+    ui.exito(
+      habilitado
+        ? `${existencia.nombre} vuelve a la venta en ${props.tienda.nombre}`
+        : `${existencia.nombre} queda agotado en ${props.tienda.nombre}`,
+    )
+  } catch (fallo) {
+    existencia.habilitado = !habilitado
+    ui.errorDeApi(fallo)
+  } finally {
+    cambiando.value.delete(existencia.productoId)
   }
 }
 
@@ -216,13 +250,30 @@ async function aceptar(transferencia: Transferencia): Promise<void> {
               <td>
                 <span class="folio">{{ e.nombre }}</span>
                 <span class="sub">{{ e.unidad }} · {{ e.categoria }}</span>
-                <span
-                  v-if="!e.habilitado"
-                  class="deshabilitado"
-                  title="Interruptor «Habilitar» apagado en Productos"
+                <!-- Interruptor de esta tienda: apagado sale agotado aquí (su
+                     Tienda, su mostrador, su recoger) y en las demás no cambia. -->
+                <label
+                  class="habilitar"
+                  :class="{ apagado: !e.habilitado }"
+                  :title="
+                    e.habilitado
+                      ? 'A la venta en esta tienda'
+                      : 'Agotado solo en esta tienda: las demás no cambian'
+                  "
                 >
-                  Deshabilitado: sale agotado
-                </span>
+                  <span class="switch">
+                    <input
+                      type="checkbox"
+                      :checked="e.habilitado"
+                      :disabled="cambiando.has(e.productoId)"
+                      @change="alternarHabilitado(e)"
+                    />
+                    <span class="slider-switch" />
+                  </span>
+                  <span class="habilitar-texto">
+                    {{ e.habilitado ? 'A la venta' : 'Agotado en esta tienda' }}
+                  </span>
+                </label>
               </td>
               <td class="num">{{ e.cantidad }}</td>
               <td class="num" :class="{ apartado: e.comprometido > 0 }">{{ e.comprometido }}</td>
@@ -339,14 +390,42 @@ td.num.apartado {
   font-weight: 700;
 }
 
-.deshabilitado {
-  display: inline-block;
-  margin-top: 4px;
-  padding: 2px 8px;
-  border-radius: 999px;
+/* El interruptor va bajo el nombre, como el badge que reemplaza, para no
+   quitarle ancho a las columnas de números en el teléfono. */
+.habilitar {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  cursor: pointer;
+}
+
+.habilitar .switch {
+  width: 38px;
+  height: 22px;
+}
+
+.habilitar .slider-switch::before {
+  height: 16px;
+  width: 16px;
+}
+
+.habilitar input:checked + .slider-switch::before {
+  transform: translateX(16px);
+}
+
+.habilitar input:disabled + .slider-switch {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.habilitar-texto {
   font-size: 10.5px;
   font-weight: 700;
-  color: var(--white);
-  background: var(--terracotta);
+  color: var(--sage);
+}
+
+.habilitar.apagado .habilitar-texto {
+  color: var(--terracotta);
 }
 </style>

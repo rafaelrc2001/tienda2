@@ -1,0 +1,12 @@
+-- Cada tienda habilita o deshabilita sus propios productos (PDV -> Inventario).
+--
+-- Hasta ahora una tienda solo podia ofrecer agotado lo que `productos.agotado`
+-- decia, y ese interruptor es global y ademas sigue al saldo de venta de
+-- bodega: un producto sin piezas en bodega salia agotado en todas las tiendas
+-- aunque su anaquel estuviera lleno. Desde aqui, viendo una tienda manda esta
+-- columna y su existencia; `productos.agotado` queda para bodega (domicilio).
+--
+-- Todas nacen habilitadas: copiar el `agotado` global repetiria justo el
+-- problema, porque casi siempre esta encendido por el saldo de bodega y no
+-- porque alguien lo apagara.
+ALTER TABLE "inventario_tienda" ADD COLUMN "deshabilitado" BOOLEAN NOT NULL DEFAULT false;

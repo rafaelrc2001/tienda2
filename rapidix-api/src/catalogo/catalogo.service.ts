@@ -274,6 +274,8 @@ export class CatalogoService {
    *
    * Con `tiendaId` el saldo que se mira es el de esa tienda, igual que en
    * `GET /productos/recomendados`: puede faltar en su anaquel y sobrar en bodega.
+   * Ahi solo cuenta lo de la tienda (su saldo y su interruptor, que
+   * `disponibles` ya junta): el `agotado` del producto es el de bodega.
    */
   async programar(
     productoId: string,
@@ -285,15 +287,16 @@ export class CatalogoService {
     });
     if (!producto) throw new NotFoundException('Producto no encontrado');
     const tienda = await this.tiendas.activa(tiendaId);
-    let sinSaldo: boolean;
+    let agotado: boolean;
     if (tienda) {
       const enTienda = await this.tiendas.disponibles(tienda.id, [productoId]);
-      sinSaldo = (enTienda.get(productoId) ?? 0) <= 0;
+      agotado = (enTienda.get(productoId) ?? 0) <= 0;
     } else {
       const config = await this.prisma.configuracionNegocio.findUnique({ where: { id: 1 } });
-      sinSaldo = config?.controlInventario === true && producto.aptInventario <= 0;
+      agotado =
+        producto.agotado || (config?.controlInventario === true && producto.aptInventario <= 0);
     }
-    if (!producto.agotado && !sinSaldo) {
+    if (!agotado) {
       throw new BadRequestException('Este producto está disponible: agrégalo al carrito.');
     }
     await this.prisma.solicitudProducto.create({ data: { productoId, clienteId } });
