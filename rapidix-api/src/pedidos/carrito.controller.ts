@@ -5,7 +5,11 @@ import {
   ResultadoCupon,
   SubtotalCarritoDto,
 } from './carrito.service';
-import { LineasCarritoDto, PrevisualizarCarritoDto, ValidarCuponDto } from './dto/carrito.dto';
+import {
+  PrevisualizarCarritoDto,
+  SubtotalCarritoBodyDto,
+  ValidarCuponDto,
+} from './dto/carrito.dto';
 import { UsuarioActual } from '../auth/usuario-actual.decorator';
 import { Public } from '../auth/public.decorator';
 import { ROL_CLIENTE, UsuarioAutenticado } from '../auth/jwt-payload';
@@ -49,8 +53,8 @@ export class CarritoController {
   @Post('subtotal')
   @Public()
   @HttpCode(HttpStatus.OK)
-  subtotal(@Body() dto: LineasCarritoDto): Promise<SubtotalCarritoDto> {
-    return this.carrito.subtotalDe(dto.items);
+  subtotal(@Body() dto: SubtotalCarritoBodyDto): Promise<SubtotalCarritoDto> {
+    return this.carrito.subtotalDe(dto.items, dto.tiendaId);
   }
 
   /**
@@ -68,7 +72,10 @@ export class CarritoController {
     if (usuario.rol !== ROL_CLIENTE) {
       throw new ForbiddenException('Solo un cliente puede aplicar cupones.');
     }
-    const carrito = await this.carrito.resolver(dto.items);
+    const carrito = await this.carrito.resolver(
+      dto.items,
+      await this.carrito.tiendaActiva(dto.tiendaId),
+    );
     return this.carrito.validarCupon(usuario.sub, dto.codigo, carrito);
   }
 }

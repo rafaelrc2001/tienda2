@@ -729,7 +729,9 @@ export class PdvService {
    *
    * Salen todos los productos, pero el mostrador solo vende lo que la tienda
    * tiene: cada uno lleva `enTienda` y el que esta en cero viaja como agotado
-   * aunque en bodega haya. Cada tienda tiene su inventario, y aqui manda ese.
+   * aunque en bodega haya. Cada tienda tiene su inventario, y aqui manda ese:
+   * tambien su interruptor (`disponibles` da cero lo deshabilitado) y no el
+   * `agotado` del producto, que es el de bodega.
    */
   async catalogo(
     clienteId: string,
@@ -749,7 +751,7 @@ export class PdvService {
         ...familia,
         productos: familia.productos.map((producto) => {
           const enTienda = disponibles.get(producto.id) ?? 0;
-          return { ...producto, enTienda, agotado: producto.agotado || enTienda <= 0 };
+          return { ...producto, enTienda, agotado: enTienda <= 0 };
         }),
       })),
     };
@@ -776,13 +778,20 @@ export class PdvService {
     const previa = await this.carrito.previsualizar(
       clienteId,
       { ...carrito, metodoEntrega },
-      true,
+      turno.tiendaId,
       libera.saldo,
     );
 
     // Lo que no hay en la tienda apaga «Confirmar pedido» con el motivo a la
-    // vista, en vez de dejar que el cajero choque con el 409 al confirmar.
-    const faltantes = await this.tiendas.faltantes(turno.tiendaId, carrito.items, libera.liberadas);
+    // vista, en vez de dejar que el cajero choque con el 409 al confirmar. Lo
+    // que la tienda deshabilito ya viene marcado agotado y con su aviso: no se
+    // repite aqui.
+    const agotados = new Set(previa.items.filter((i) => i.agotado).map((i) => i.productoId));
+    const faltantes = await this.tiendas.faltantes(
+      turno.tiendaId,
+      carrito.items.filter((i) => !agotados.has(i.productoId)),
+      libera.liberadas,
+    );
     if (faltantes.length === 0) return previa;
     return {
       ...previa,
@@ -834,7 +843,7 @@ export class PdvService {
             ? await this.direccionDelPerfil(dto.clienteId)
             : undefined,
       },
-      { turnoId, cajero: actorDe(usuario) },
+      { turnoId, tiendaId: turno.tiendaId, cajero: actorDe(usuario) },
     );
   }
 
@@ -1054,6 +1063,7 @@ export class PdvService {
           },
           {
             turnoId: anterior.turnoId,
+            tiendaId: previo.turno.tiendaId,
             cajero: quien,
             nota: `Corrige el pedido ${anterior.folio}.`,
           },

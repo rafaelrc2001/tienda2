@@ -166,6 +166,17 @@ export class GuardarCarritoDto extends LineasCarritoDto {
   entrega?: BorradorEntregaDto;
 }
 
+/**
+ * Cuerpo de `POST /carrito/subtotal`. Va aparte de `LineasCarritoDto` para no
+ * abrirle `tiendaId` a `PUT /perfil/carrito`, que no lo guarda.
+ */
+export class SubtotalCarritoBodyDto extends LineasCarritoDto {
+  /** Recoger en tienda: lo agotado es lo que esa tienda deshabilito, no lo de bodega. */
+  @IsOptional()
+  @IsUUID('all', { message: 'La tienda no es válida' })
+  tiendaId?: string;
+}
+
 export class ValidarCuponDto {
   @IsString()
   @Matches(/^[A-Za-z0-9]{4,12}$/, { message: 'El código de cupón no es válido' })
@@ -176,6 +187,11 @@ export class ValidarCuponDto {
   @ValidateNested({ each: true })
   @Type(() => LineaCarritoDto)
   items: LineaCarritoDto[];
+
+  /** Como en `SubtotalCarritoBodyDto`. */
+  @IsOptional()
+  @IsUUID('all', { message: 'La tienda no es válida' })
+  tiendaId?: string;
 }
 
 /** Cuerpo de POST /carrito/previsualizar: como CrearPedidoDto, sin confirmar. */

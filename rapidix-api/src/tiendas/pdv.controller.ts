@@ -1,9 +1,20 @@
-import { Controller, Get, HttpCode, HttpStatus, Param, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Tienda } from '@prisma/client';
 import { ExistenciaTiendaDto, TiendasService } from './tiendas.service';
 import { TransferenciaDto, TransferenciasService } from './transferencias.service';
 import { BuscarTransferenciasDto } from './dto/transferencia.dto';
+import { HabilitarEnTiendaDto } from './dto/tienda.dto';
 import { RequiereSeccion } from '../auth/seccion.decorator';
 import { UsuarioActual } from '../auth/usuario-actual.decorator';
 import { UsuarioAutenticado } from '../auth/jwt-payload';
@@ -34,6 +45,20 @@ export class PdvController {
   @Get('tiendas/:id/inventario')
   inventario(@Param('id') id: string): Promise<ExistenciaTiendaDto[]> {
     return this.tiendas.inventario(id);
+  }
+
+  /**
+   * Enciende o pone agotado un producto solo en esta tienda. No toca el
+   * interruptor de Productos, que es el de bodega.
+   */
+  @Patch('tiendas/:id/inventario/:productoId')
+  cambiarHabilitado(
+    @Param('id') id: string,
+    @Param('productoId') productoId: string,
+    @Body() dto: HabilitarEnTiendaDto,
+    @UsuarioActual() usuario: UsuarioAutenticado,
+  ): Promise<ExistenciaTiendaDto> {
+    return this.tiendas.cambiarHabilitado(id, productoId, dto.habilitado, usuario);
   }
 
   @Get('transferencias')

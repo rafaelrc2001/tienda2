@@ -127,7 +127,10 @@ export class RecomendacionesService {
    *
    * Con `tiendaId` las existencias son las de esa tienda: quien recoge se
    * lleva lo que hay en su anaquel, no lo de bodega. Lo que alli esta en cero
-   * viaja agotado, aunque en bodega sobre, y por eso se va al final de su fila.
+   * —o la tienda deshabilito— viaja agotado, aunque en bodega sobre, y por eso
+   * se va al final de su fila. Al reves tambien: el `agotado` del producto es
+   * el de bodega y aqui no cuenta, asi que lo que la tienda tiene se vende
+   * aunque bodega se haya quedado sin piezas.
    */
   async catalogoPara(clienteId?: string, tiendaId?: string): Promise<CatalogoRecomendadoDto> {
     const [productos, config, historial, tienda] = await Promise.all([
@@ -160,7 +163,7 @@ export class RecomendacionesService {
       if (enTienda) {
         const hay = enTienda.get(producto.id) ?? 0;
         dto.aptInventario = hay;
-        dto.agotado = dto.agotado || hay <= 0;
+        dto.agotado = hay <= 0;
       }
       familia.productos.push({
         ...dto,

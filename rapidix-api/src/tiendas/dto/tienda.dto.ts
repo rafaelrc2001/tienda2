@@ -76,3 +76,9 @@ export class GuardarTiendaDto {
   @Type(() => HorarioTiendaDto)
   horario?: HorarioTiendaDto | null;
 }
+
+/** Interruptor de PDV -> Inventario: `false` pone el producto agotado en esa tienda. */
+export class HabilitarEnTiendaDto {
+  @IsBoolean()
+  habilitado: boolean;
+}

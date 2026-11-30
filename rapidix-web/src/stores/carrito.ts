@@ -98,7 +98,9 @@ function leerGuardado(): CarritoLocal {
       lineas: Array.isArray(datos.lineas)
         ? datos.lineas.filter(
             (l): l is LineaCarrito =>
-              typeof l?.productoId === 'string' && typeof l?.cantidad === 'number' && l.cantidad > 0,
+              typeof l?.productoId === 'string' &&
+              typeof l?.cantidad === 'number' &&
+              l.cantidad > 0,
           )
         : [],
       codigoCupon: typeof datos.codigoCupon === 'string' ? datos.codigoCupon : null,
@@ -522,8 +524,10 @@ export const useCarritoStore = defineStore('carrito', () => {
     const enviados = lineas.value.map((l) => l.productoId)
     calculando.value = true
     try {
+      // Con la tienda, lo agotado es lo que ella deshabilitó y no lo de bodega.
       const respuesta = await http.post<SubtotalCarrito>('/carrito/subtotal', {
         items: lineas.value,
+        tiendaId: tiendaDelPedido(),
       })
       if (miPeticion !== ultimaPeticion) return
       importePublico.value = respuesta
@@ -592,6 +596,7 @@ export const useCarritoStore = defineStore('carrito', () => {
     const resultado = await http.post<ResultadoCupon>('/carrito/validar-cupon', {
       codigo: limpio,
       items: lineas.value,
+      tiendaId: tiendaDelPedido(),
     })
 
     if (!resultado.valido) {

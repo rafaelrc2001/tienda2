@@ -543,6 +543,13 @@ model InventarioTienda {
 
   cantidad Int @default(0)
 
+  /// Interruptor de la tienda (PDV -> Inventario): encendido, el producto sale
+  /// agotado en esta tienda —su Tienda, su mostrador y su checkout de recoger—
+  /// aunque tenga piezas. Es de cada tienda a proposito: el `agotado` de
+  /// `productos` sigue al saldo de bodega y no dice nada del anaquel de aqui,
+  /// asi que viendo una tienda no se mira.
+  deshabilitado Boolean @default(false)
+
   actualizadoEn DateTime @updatedAt
 
   @@id([tiendaId, productoId])

@@ -2139,6 +2139,9 @@ export interface ExistenciaTienda {
   comprometido: number
   /** Disponible para prometer (ATP): existencia menos comprometido. */
   disponible: number
-  /** Interruptor «Habilitar» de Productos; apagado sale agotado en todas partes. */
+  /**
+   * Interruptor de esta tienda en PDV → Inventario; apagado sale agotado solo
+   * aquí. El «Habilitar» de Productos es el de bodega y no la toca.
+   */
   habilitado: boolean
 }

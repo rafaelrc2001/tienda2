@@ -172,7 +172,8 @@ function alSalirDelCampo(): void {
 
 <template>
   <!--
-    Agotado —deshabilitado en Productos o sin saldo de inventario— lleva el
+    Agotado —deshabilitado (en Productos o, al recoger, por la tienda) o sin
+    saldo de inventario— lleva el
     listón rojo en la esquina superior izquierda y el resto de la tarjeta
     apagado en gris. Lo último comprado no lleva insignia: la fila ya arranca
     centrada en ello.

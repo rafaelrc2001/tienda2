@@ -215,9 +215,12 @@ function elegirTienda(id: string): void {
   carrito.fijarTienda(id)
 }
 
-// Otra tienda u otro método es otro inventario: el catálogo se vuelve a pedir.
+// Otra tienda u otro método es otro inventario: el catálogo se vuelve a pedir,
+// y también el importe, porque lo que cuenta como agotado depende de la tienda.
 watch(tiendaDelCatalogo, () => {
-  if (entregaLista) void cargarCatalogo()
+  if (!entregaLista) return
+  void cargarCatalogo()
+  if (!carrito.vacio) carrito.refrescarImporte().catch(() => {})
 })
 
 onMounted(async () => {

@@ -32,8 +32,9 @@ export interface ExistenciaTiendaDto {
   /** Existencia menos comprometido, sin bajar de cero. Lo que se ofrece a la venta. */
   disponible: number;
   /**
-   * Interruptor "Habilitar" de Productos. Apagado, el producto sale agotado en
-   * todas las tiendas aunque haya disponible.
+   * Interruptor de esta tienda (`inventario_tienda.deshabilitado`). Apagado, el
+   * producto sale agotado aqui aunque haya disponible; las demas tiendas no se
+   * enteran.
    */
   habilitado: boolean;
 }
@@ -45,6 +46,8 @@ export interface FaltanteEnTienda {
   pedido: number;
   /** Lo que queda libre: lo que hay menos lo ya prometido en pedidos sin entregar. */
   disponible: number;
+  /** La tienda lo deshabilito: tenga lo que tenga, no lo vende. */
+  deshabilitado: boolean;
 }
 
 /** Lo que el cliente necesita de una tienda para elegir donde recoge. */
@@ -231,9 +234,52 @@ export class TiendasService {
         cantidad: e.cantidad,
         comprometido,
         disponible: Math.max(e.cantidad - comprometido, 0),
-        habilitado: !e.producto.agotado,
+        habilitado: !e.deshabilitado,
       };
     });
+  }
+
+  /**
+   * Interruptor de PDV -> Inventario: la tienda enciende o pone agotado uno de
+   * sus productos sin tocar a las demas ni a bodega. Solo hay interruptor para
+   * lo que la tienda ya tiene en su inventario: lo que nunca le llego ya sale
+   * agotado por no tener piezas.
+   *
+   * El cajero con tienda asignada solo cambia los de la suya, por lo mismo
+   * que solo abre caja en ella (`activasPara`).
+   */
+  async cambiarHabilitado(
+    tiendaId: string,
+    productoId: string,
+    habilitado: boolean,
+    usuario: UsuarioAutenticado,
+  ): Promise<ExistenciaTiendaDto> {
+    const suyas = await this.activasPara(usuario);
+    if (!suyas.some((t) => t.id === tiendaId)) {
+      throw new NotFoundException('Tienda no encontrada');
+    }
+    const { count } = await this.prisma.inventarioTienda.updateMany({
+      where: { tiendaId, productoId, producto: { eliminadoEn: null } },
+      data: { deshabilitado: !habilitado },
+    });
+    if (count === 0)
+      throw new NotFoundException('La tienda no tiene ese producto en su inventario');
+    const fila = (await this.inventario(tiendaId)).find((e) => e.productoId === productoId);
+    if (!fila) throw new NotFoundException('La tienda no tiene ese producto en su inventario');
+    return fila;
+  }
+
+  /**
+   * Los productos que la tienda deshabilito, de entre `ids`. Lo usa el carrito
+   * para marcarlos agotados al recoger aqui, en lugar del `agotado` global.
+   */
+  async deshabilitados(tiendaId: string, ids: string[]): Promise<Set<string>> {
+    if (ids.length === 0) return new Set();
+    const filas = await this.prisma.inventarioTienda.findMany({
+      where: { tiendaId, productoId: { in: ids }, deshabilitado: true },
+      select: { productoId: true },
+    });
+    return new Set(filas.map((f) => f.productoId));
   }
 
   /** Suma al inventario de la tienda lo que acaba de aceptar. */
@@ -338,6 +384,10 @@ export class TiendasService {
    * `liberadas` son las piezas de un pedido del mostrador que se esta
    * corrigiendo: al cancelarlo vuelven al anaquel —o dejan de estar
    * prometidas—, asi que el corregido puede volver a venderlas.
+   *
+   * Lo que la tienda deshabilito vale cero tenga lo que tenga: asi el
+   * catalogo lo pinta agotado y `faltantes` no lo deja vender, sin que cada
+   * quien tenga que acordarse del interruptor.
    */
   async disponibles(
     tiendaId: string,
@@ -347,19 +397,23 @@ export class TiendasService {
     const [existencias, prometido] = await Promise.all([
       this.prisma.inventarioTienda.findMany({
         where: { tiendaId, ...(ids && { productoId: { in: ids } }) },
-        select: { productoId: true, cantidad: true },
+        select: { productoId: true, cantidad: true, deshabilitado: true },
       }),
       this.prometido(tiendaId, ids),
     ]);
 
+    const deshabilitados = new Set(
+      existencias.filter((e) => e.deshabilitado).map((e) => e.productoId),
+    );
     const disponibles = new Map(
       existencias.map((e) => [
         e.productoId,
-        Math.max(e.cantidad - (prometido.get(e.productoId) ?? 0), 0),
+        e.deshabilitado ? 0 : Math.max(e.cantidad - (prometido.get(e.productoId) ?? 0), 0),
       ]),
     );
     for (const l of liberadas) {
       if (ids && !ids.includes(l.productoId)) continue;
+      if (deshabilitados.has(l.productoId)) continue;
       disponibles.set(l.productoId, (disponibles.get(l.productoId) ?? 0) + l.cantidad);
     }
     return disponibles;
@@ -387,8 +441,9 @@ export class TiendasService {
     const ids = [...pedidas.keys()];
     if (ids.length === 0) return [];
 
-    const [disponibles, productos] = await Promise.all([
+    const [disponibles, deshabilitados, productos] = await Promise.all([
       this.disponibles(tiendaId, ids, liberadas),
+      this.deshabilitados(tiendaId, ids),
       this.prisma.producto.findMany({
         where: { id: { in: ids } },
         select: { id: true, nombre: true },
@@ -405,6 +460,7 @@ export class TiendasService {
           nombre: nombres.get(productoId) ?? 'Ese producto',
           pedido,
           disponible,
+          deshabilitado: deshabilitados.has(productoId),
         });
       }
     }
@@ -413,6 +469,7 @@ export class TiendasService {
 
   /** El faltante dicho como se lo lee el cajero. */
   static mensajeDeFaltante(f: FaltanteEnTienda): string {
+    if (f.deshabilitado) return `${f.nombre}: está agotado en esta tienda.`;
     return f.disponible === 0
       ? `${f.nombre}: la tienda no tiene existencias.`
       : `${f.nombre}: pides ${f.pedido} y la tienda solo tiene ${f.disponible}.`;
