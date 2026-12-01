@@ -225,8 +225,12 @@ export class TurnosController {
     return this.pdv.catalogo(id, dto.tiendaId, usuario, dto.reemplaza);
   }
 
+  /** Valorado contra la tienda del mostrador: lo agotado es lo que ella no tiene. */
   @Get('clientes/:id/ultimo-pedido')
-  ultimoPedido(@Param('id') id: string): Promise<UltimoPedidoDto | null> {
-    return this.pdv.ultimoPedido(id);
+  ultimoPedido(
+    @Param('id') id: string,
+    @Query() dto: DeLaTiendaDto,
+  ): Promise<UltimoPedidoDto | null> {
+    return this.pdv.ultimoPedido(id, dto.tiendaId);
   }
 }

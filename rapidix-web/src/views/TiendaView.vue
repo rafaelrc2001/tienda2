@@ -216,21 +216,20 @@ function elegirTienda(id: string): void {
 }
 
 // Otra tienda u otro método es otro inventario: el catálogo se vuelve a pedir,
-// y también el importe, porque lo que cuenta como agotado depende de la tienda.
+// y también el importe y la última compra, porque lo que cuenta como agotado
+// depende de la tienda.
 watch(tiendaDelCatalogo, () => {
   if (!entregaLista) return
   void cargarCatalogo()
+  void cargarUltimoPedido()
   if (!carrito.vacio) carrito.refrescarImporte().catch(() => {})
 })
 
 onMounted(async () => {
-  await Promise.all([
-    prepararEntrega().then(() => {
-      entregaLista = true
-      return cargarCatalogo()
-    }),
-    cargarUltimoPedido(),
-  ])
+  // La última compra espera a saber la tienda: se valora contra su anaquel.
+  await prepararEntrega()
+  entregaLista = true
+  await Promise.all([cargarCatalogo(), cargarUltimoPedido()])
 
   // El carrito puede venir de otra sesión o de otro día: el importe se
   // recalcula al entrar, nunca se da por bueno el que estaba en pantalla.
@@ -275,13 +274,23 @@ async function cargarCatalogo(): Promise<void> {
   }
 }
 
-/** Solo un cliente tiene pedidos que repetir; el visitante no pide nada. */
+/** Como `ultimaCarga`, para la última compra. */
+let ultimaCargaPedido = 0
+
+/**
+ * Solo un cliente tiene pedidos que repetir; el visitante no pide nada. Va
+ * con la tienda donde recoge: lo agotado es lo de su anaquel, no lo de bodega.
+ */
 async function cargarUltimoPedido(): Promise<void> {
   if (!auth.autenticado || !auth.esCliente) return
+  const miCarga = ++ultimaCargaPedido
   try {
-    ultimoPedido.value = await http.get<UltimoPedido | null>('/pedidos/ultimo')
+    const respuesta = await http.get<UltimoPedido | null>('/pedidos/ultimo', {
+      query: { tiendaId: tiendaDelCatalogo.value },
+    })
+    if (miCarga === ultimaCargaPedido) ultimoPedido.value = respuesta
   } catch {
-    ultimoPedido.value = null
+    if (miCarga === ultimaCargaPedido) ultimoPedido.value = null
   }
 }
 

@@ -747,18 +747,23 @@ export class PdvService {
     ]);
     return {
       ...catalogo,
+      // Se reordena despues de cambiar `agotado`: el orden de `catalogoPara`
+      // mandaba al final lo agotado en bodega, y con eso lo ultimo que el
+      // cliente compro aqui caia al fondo de su fila aunque la tienda lo tenga.
       familias: catalogo.familias.map((familia) => ({
         ...familia,
-        productos: familia.productos.map((producto) => {
-          const enTienda = disponibles.get(producto.id) ?? 0;
-          return { ...producto, enTienda, agotado: enTienda <= 0 };
-        }),
+        productos: familia.productos
+          .map((producto) => {
+            const enTienda = disponibles.get(producto.id) ?? 0;
+            return { ...producto, enTienda, agotado: enTienda <= 0 };
+          })
+          .sort(RecomendacionesService.compararProductos),
       })),
     };
   }
 
-  ultimoPedido(clienteId: string): Promise<UltimoPedidoDto | null> {
-    return this.pedidos.ultimoPedido(clienteId);
+  ultimoPedido(clienteId: string, tiendaId: string): Promise<UltimoPedidoDto | null> {
+    return this.pedidos.ultimoPedido(clienteId, tiendaId);
   }
 
   // ----------------------------------------------------------------
