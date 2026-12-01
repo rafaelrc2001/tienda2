@@ -39,6 +39,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ErrorApi, http } from '@/api/http'
 import { useUiStore } from '@/stores/ui'
 import { dinero } from '@/utils/formato'
+import { filtrarPorTexto } from '@/utils/busqueda'
 import ComprobanteWhatsApp from '@/components/ComprobanteWhatsApp.vue'
 import PanelUltimoPedido from '@/components/tienda/PanelUltimoPedido.vue'
 import type {
@@ -102,6 +103,8 @@ const porNombre = computed(() => /\p{L}/u.test(telefono.value))
 // ---- Catálogo ----
 const catalogo = ref<CatalogoPdv | null>(null)
 const familia = ref('')
+/** Con texto busca en todas las familias, no solo en la pestaña abierta. */
+const busqueda = ref('')
 const ultimo = ref<UltimoPedido | null>(null)
 /** La última compra plegada a su cabecera: se abre de nuevo con la flecha. */
 const plegado = ref(false)
@@ -166,9 +169,28 @@ function abrir(destino: Paso): void {
   paso.value = destino
 }
 
-const productos = computed<ProductoPdv[]>(
-  () => catalogo.value?.familias.find((f) => f.categoria === familia.value)?.productos ?? [],
-)
+/**
+ * Lo que enseña la rejilla: la familia abierta o, con algo escrito, lo que
+ * coincide en cualquier familia y en el orden del catálogo. El cajero que
+ * sabe qué le piden no tiene que adivinar en qué pestaña está.
+ */
+const productos = computed<ProductoPdv[]>(() => {
+  const familias = catalogo.value?.familias ?? []
+  if (busqueda.value.trim()) {
+    return filtrarPorTexto(
+      familias.flatMap((f) => f.productos),
+      busqueda.value,
+      (p) => [p.nombre, p.categoria],
+    )
+  }
+  return familias.find((f) => f.categoria === familia.value)?.productos ?? []
+})
+
+/** Tocar una familia deja la búsqueda: si no, la pestaña no cambiaría nada. */
+function abrirFamilia(categoria: string): void {
+  familia.value = categoria
+  busqueda.value = ''
+}
 
 /** La orden deja de editarse en cuanto hay pedido: lo confirmado ya tiene folio. */
 const bloqueada = computed(() => pedido.value !== null)
@@ -444,10 +466,14 @@ async function atender(encontrado: ClientePdv): Promise<void> {
       `/admin/pdv/clientes/${encontrado.id}/catalogo?tiendaId=${props.turno.tienda.id}` +
         (reemplaza.value ? `&reemplaza=${reemplaza.value}` : ''),
     ),
-    http.get<UltimoPedido | null>(`/admin/pdv/clientes/${encontrado.id}/ultimo-pedido`),
+    // Valorado contra esta tienda: lo agotado es lo que ella no tiene, no lo de bodega.
+    http.get<UltimoPedido | null>(
+      `/admin/pdv/clientes/${encontrado.id}/ultimo-pedido?tiendaId=${props.turno.tienda.id}`,
+    ),
   ])
   catalogo.value = suCatalogo
   familia.value = suCatalogo.familias[0]?.categoria ?? ''
+  busqueda.value = ''
   ultimo.value = suUltimo
   plegado.value = false
   // Identificado el cliente, lo siguiente es elegir qué se lleva.
@@ -1098,13 +1124,47 @@ function limpiar(): void {
             type="button"
             role="tab"
             class="familia"
-            :class="{ activa: familia === f.categoria }"
-            :aria-selected="familia === f.categoria"
-            @click="familia = f.categoria"
+            :class="{ activa: !busqueda.trim() && familia === f.categoria }"
+            :aria-selected="!busqueda.trim() && familia === f.categoria"
+            @click="abrirFamilia(f.categoria)"
           >
             {{ f.categoria }}
           </button>
         </div>
+
+        <div class="buscador">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="2" />
+            <path
+              d="M21 21l-4.35-4.35"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+            />
+          </svg>
+          <input v-model="busqueda" type="search" placeholder="Buscar producto en la tienda..." />
+          <!-- X propia: Safari de iPhone no pinta la de `type="search"`. -->
+          <button
+            v-if="busqueda"
+            type="button"
+            class="limpiar"
+            aria-label="Borrar búsqueda"
+            @click="busqueda = ''"
+          >
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path
+                d="M6 6l12 12M18 6 6 18"
+                stroke="currentColor"
+                stroke-width="2.4"
+                stroke-linecap="round"
+              />
+            </svg>
+          </button>
+        </div>
+
+        <p v-if="busqueda.trim() && productos.length === 0" class="empty-block">
+          Ningún producto coincide con «{{ busqueda.trim() }}».
+        </p>
 
         <div class="productos">
           <article
@@ -1990,6 +2050,63 @@ function limpiar(): void {
 .familia.activa {
   background: var(--terracotta);
   color: var(--white);
+}
+
+/* La misma barra de búsqueda de la Tienda, pegada bajo las familias. */
+.buscador {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  background: var(--white);
+  border: 1.5px solid var(--line);
+  border-radius: 14px;
+  padding: 10px 14px;
+}
+
+.buscador input {
+  border: none;
+  outline: none;
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-body);
+  font-size: 13.5px;
+  background: transparent;
+  color: var(--ink);
+}
+
+/* Se oculta la X nativa: en Chrome saldría duplicada junto a la propia. */
+.buscador input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.buscador svg {
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+/* Área de toque de 26px aunque el ícono sea pequeño. */
+.buscador .limpiar {
+  width: 26px;
+  height: 26px;
+  margin: -5px -6px -5px 0;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 50%;
+  background: var(--cream-2);
+  padding: 0;
+  cursor: pointer;
+}
+
+.buscador .limpiar svg {
+  width: 12px;
+  height: 12px;
 }
 
 .productos {

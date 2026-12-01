@@ -810,8 +810,12 @@ export class PedidosService {
    *
    * Los cancelados no cuentan: proponer repetir un pedido que se cancelo es
    * proponer justo lo que no llego a pasar.
+   *
+   * Con `tiendaId` (mostrador del PDV, o recoger en una tienda activa) lo
+   * agotado es lo que esa tienda no tiene o deshabilito, como en su catalogo:
+   * el `agotado` del producto es el de bodega y avisaria de mas.
    */
-  async ultimoPedido(clienteId: string): Promise<UltimoPedidoDto | null> {
+  async ultimoPedido(clienteId: string, tiendaId?: string): Promise<UltimoPedidoDto | null> {
     const pedido = await this.prisma.pedido.findFirst({
       where: { clienteId, estadoPago: { not: EstadoPago.CANCELADO } },
       orderBy: { creadoEn: 'desc' },
@@ -835,6 +839,15 @@ export class PedidosService {
       },
     });
     const porId = new Map(productos.map((p) => [p.id, p]));
+    const tienda = await this.tiendas.activa(tiendaId);
+    const enTienda = tienda
+      ? await this.tiendas.disponibles(
+          tienda.id,
+          pedido.items.map((i) => i.productoId),
+        )
+      : null;
+    const agotado = (p: { id: string; agotado: boolean }): boolean =>
+      enTienda ? (enTienda.get(p.id) ?? 0) <= 0 : p.agotado;
 
     const avisos: string[] = [];
     let subtotal = new Decimal(0);
@@ -844,15 +857,19 @@ export class PedidosService {
       // El nombre y la unidad se toman del snapshot del pedido cuando el
       // producto ya no existe: el cliente tiene que poder leer que era lo que
       // no se le puede volver a servir.
-      const disponible = producto !== undefined && !producto.agotado;
+      const disponible = producto !== undefined && !agotado(producto);
       // A precio escalonado de hoy y con la cantidad de entonces: es lo que
       // cobraria el carrito si lo repite tal cual.
       const precioHoy = producto ? precioUnitario(producto, item.cantidad) : item.precioUnitario;
 
       if (!producto) {
         avisos.push(`${item.nombre} ya no está en el catálogo.`);
-      } else if (producto.agotado) {
-        avisos.push(`${producto.nombre} está agotado ahora mismo.`);
+      } else if (!disponible) {
+        avisos.push(
+          tienda
+            ? `${producto.nombre} está agotado en esta tienda.`
+            : `${producto.nombre} está agotado ahora mismo.`,
+        );
       }
 
       const importe = importeDeLinea(precioHoy, item.cantidad);

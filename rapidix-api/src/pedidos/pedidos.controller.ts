@@ -8,7 +8,9 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Query,
 } from '@nestjs/common';
+import { InventarioTiendaQueryDto } from '../catalogo/dto/producto.dto';
 import { PedidoDto, PedidosService, UltimoPedidoDto } from './pedidos.service';
 import { FinanzasService } from './finanzas.service';
 import { CrearPedidoDto } from './dto/carrito.dto';
@@ -77,10 +79,14 @@ export class PedidosController {
    * 404, es que ese bloque no aplica todavia.
    */
   @Get('ultimo')
-  ultimo(@UsuarioActual() usuario: UsuarioAutenticado): Promise<UltimoPedidoDto | null> {
+  ultimo(
+    @UsuarioActual() usuario: UsuarioAutenticado,
+    /** La tienda donde recoge: lo agotado es lo de su anaquel, como en el catalogo. */
+    @Query() query: InventarioTiendaQueryDto,
+  ): Promise<UltimoPedidoDto | null> {
     if (usuario.rol !== ROL_CLIENTE) {
       throw new ForbiddenException('Esta sección es exclusiva para clientes.');
     }
-    return this.pedidos.ultimoPedido(usuario.sub);
+    return this.pedidos.ultimoPedido(usuario.sub, query.tiendaId);
   }
 }
