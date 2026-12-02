@@ -535,10 +535,10 @@ El estado de cuenta de cada cuenta bancaria del negocio (las de Configuración),
 
 | Archivo | Qué contiene |
 | --- | --- |
-| [admin-bancos.controller.ts](src/bancos/admin-bancos.controller.ts) | Bajo la sección `finanzas`, prefijo `admin/finanzas/bancos`: `GET cuentas`, `GET cuentas/:id` (periodos con saldos y el mes que toca abrir), `POST cuentas/:id/periodos` (400 `SALDO_INICIAL_REQUERIDO`; 409 `PERIODO_YA_ABIERTO`), `GET periodos/:id`, `POST periodos/:id/movimientos` (400 `FECHA_FUERA_DEL_PERIODO`) y `DELETE movimientos/:id`. Lee las cuentas él mismo porque el rol FINANZAS no ve Configuración. |
+| [admin-bancos.controller.ts](src/bancos/admin-bancos.controller.ts) | Bajo la sección `finanzas`, prefijo `admin/finanzas/bancos`: `GET cuentas`, `GET cuentas/:id` (periodos con saldos y el mes que toca abrir), `POST cuentas/:id/periodos` (400 `SALDO_INICIAL_REQUERIDO`; 409 `PERIODO_YA_ABIERTO`), `GET periodos/:id`, `POST periodos/:id/movimientos` (400 `FECHA_FUERA_DEL_PERIODO`), `PUT movimientos/:id` (solo cambia la referencia, esté o no en una factura global) y `DELETE movimientos/:id` (409 `MOVIMIENTO_FACTURADO` si está en una factura global). Lee las cuentas él mismo porque el rol FINANZAS no ve Configuración. |
 | [bancos.service.ts](src/bancos/bancos.service.ts) | Abre periodos de cualquier mes (con saldo escrito o heredado del anterior), agrega y quita movimientos y devuelve el periodo con su saldo ya sumado. |
 | [saldos.ts](src/bancos/saldos.ts) | Funciones puras (probadas en `saldos.spec.ts`): `encadenarSaldos()`, `mesSiguiente()`, `diaDentroDelMes()`. |
-| [dto/bancos.dto.ts](src/bancos/dto/bancos.dto.ts) | `AbrirPeriodoDto` y `NuevoMovimientoDto` (cantidad con signo, nunca cero; método `TRANSFERENCIA` o `EFECTIVO`). |
+| [dto/bancos.dto.ts](src/bancos/dto/bancos.dto.ts) | `AbrirPeriodoDto`, `NuevoMovimientoDto` (cantidad con signo, nunca cero; método `TRANSFERENCIA` o `EFECTIVO`) y `EditarMovimientoDto` (solo `referencia`). |
 
 ---
 

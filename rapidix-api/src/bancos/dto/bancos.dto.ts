@@ -77,3 +77,17 @@ export class NuevoMovimientoDto {
   @MaxLength(200)
   referencia?: string;
 }
+
+/**
+ * Corregir un renglon ya capturado: solo la referencia (el concepto). Fecha,
+ * factura, cantidad y metodo se quedan como se capturaron; si estan mal, el
+ * renglon se borra y se vuelve a capturar (mientras no este facturado).
+ */
+export class EditarMovimientoDto {
+  /** En blanco o sin mandar la deja vacia. */
+  @IsOptional()
+  @Transform(opcional)
+  @IsString()
+  @MaxLength(200)
+  referencia?: string;
+}
