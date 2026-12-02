@@ -1998,12 +1998,24 @@ export type PendientesPorTienda = Record<string, number>
  */
 export type EstadoTransferencia = 'PENDIENTE' | 'ACEPTADA' | 'CANCELADA'
 
-/** Mercancía que bodega manda a una tienda; la tienda la «recolecta» al aceptarla. */
+/** Una tienda en una punta de la transferencia. `null` en su lugar es bodega. */
+export interface LugarTransferencia {
+  id: string
+  nombre: string
+}
+
+/**
+ * Mercancía que va de bodega a una tienda, de una tienda a otra o de una
+ * tienda de regreso a bodega. El destino la «recolecta» al aceptarla.
+ */
 export interface Transferencia {
   id: string
   folio: string
   estado: EstadoTransferencia
-  tienda: { id: string; nombre: string }
+  /** De dónde sale. `null` = bodega. */
+  origen: LugarTransferencia | null
+  /** A dónde va. `null` = regresa a bodega. */
+  destino: LugarTransferencia | null
   empleado: string
   observaciones: string | null
   creadaPor: string | null

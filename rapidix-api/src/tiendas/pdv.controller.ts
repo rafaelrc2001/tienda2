@@ -13,15 +13,16 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Tienda } from '@prisma/client';
 import { ExistenciaTiendaDto, TiendasService } from './tiendas.service';
 import { TransferenciaDto, TransferenciasService } from './transferencias.service';
-import { BuscarTransferenciasDto } from './dto/transferencia.dto';
+import { BuscarTransferenciasDto, CrearTransferenciaDesdeTiendaDto } from './dto/transferencia.dto';
 import { HabilitarEnTiendaDto } from './dto/tienda.dto';
 import { RequiereSeccion } from '../auth/seccion.decorator';
 import { UsuarioActual } from '../auth/usuario-actual.decorator';
 import { UsuarioAutenticado } from '../auth/jwt-payload';
 
 /**
- * PDV -> Inventario: el lado de la tienda. Ve lo que bodega le mando, lo
- * acepta ("recolectar") y consulta lo que tiene.
+ * PDV -> Inventario: el lado de la tienda. Ve lo que le mandan, lo acepta
+ * ("recolectar"), consulta lo que tiene y manda mercancia a otra tienda o de
+ * regreso a bodega.
  */
 @ApiTags('PDV')
 @ApiBearerAuth()
@@ -61,6 +62,27 @@ export class PdvController {
     return this.tiendas.cambiarHabilitado(id, productoId, dto.habilitado, usuario);
   }
 
+  /**
+   * A donde puede mandar mercancia esta tienda: las demas tiendas activas.
+   * Bodega no viene en la lista: es el destino sin tienda. No se limita a
+   * `activasPara`: el cajero solo trabaja en la suya, pero manda a cualquiera.
+   */
+  @Get('tiendas/:id/destinos')
+  async destinos(@Param('id') id: string): Promise<Tienda[]> {
+    return (await this.tiendas.activas()).filter((t) => t.id !== id);
+  }
+
+  /** La tienda manda mercancia: 409 `SIN_EXISTENCIA_EN_TIENDA` si no le alcanza. */
+  @Post('tiendas/:id/transferencias')
+  @HttpCode(HttpStatus.CREATED)
+  transferir(
+    @Param('id') id: string,
+    @Body() dto: CrearTransferenciaDesdeTiendaDto,
+    @UsuarioActual() usuario: UsuarioAutenticado,
+  ): Promise<TransferenciaDto> {
+    return this.transferencias.crearDesdeTienda(id, dto, usuario);
+  }
+
   @Get('transferencias')
   listarTransferencias(@Query() filtros: BuscarTransferenciasDto): Promise<TransferenciaDto[]> {
     return this.transferencias.listar(filtros);
@@ -73,6 +95,16 @@ export class PdvController {
     @Param('id') id: string,
     @UsuarioActual() usuario: UsuarioAutenticado,
   ): Promise<TransferenciaDto> {
-    return this.transferencias.aceptar(id, usuario);
+    return this.transferencias.aceptar(id, usuario, 'tienda');
+  }
+
+  /** Solo la tienda que la mando, y solo mientras el destino no la acepte. */
+  @Post('transferencias/:id/cancelar')
+  @HttpCode(HttpStatus.OK)
+  cancelar(
+    @Param('id') id: string,
+    @UsuarioActual() usuario: UsuarioAutenticado,
+  ): Promise<TransferenciaDto> {
+    return this.transferencias.cancelar(id, usuario, 'tienda');
   }
 }

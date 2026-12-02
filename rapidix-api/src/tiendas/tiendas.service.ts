@@ -2,6 +2,7 @@ import { ConflictException, Injectable, NotFoundException } from '@nestjs/common
 import {
   EstadoPago,
   EstadoPedido,
+  EstadoTransferencia,
   MetodoEntrega,
   Prisma,
   RolUsuario,
@@ -27,7 +28,10 @@ export interface ExistenciaTiendaDto {
   categoria: string;
   unidad: string;
   cantidad: number;
-  /** Piezas de pedidos sin entregar (mostrador y app por recoger) de esta tienda. */
+  /**
+   * Piezas de pedidos sin entregar (mostrador y app por recoger) de esta tienda
+   * y las que van saliendo en transferencias que el destino no ha aceptado.
+   */
   comprometido: number;
   /** Existencia menos comprometido, sin bajar de cero. Lo que se ofrece a la venta. */
   disponible: number;
@@ -254,10 +258,7 @@ export class TiendasService {
     habilitado: boolean,
     usuario: UsuarioAutenticado,
   ): Promise<ExistenciaTiendaDto> {
-    const suyas = await this.activasPara(usuario);
-    if (!suyas.some((t) => t.id === tiendaId)) {
-      throw new NotFoundException('Tienda no encontrada');
-    }
+    await this.exigirPropia(usuario, tiendaId);
     const { count } = await this.prisma.inventarioTienda.updateMany({
       where: { tiendaId, productoId, producto: { eliminadoEn: null } },
       data: { deshabilitado: !habilitado },
@@ -267,6 +268,17 @@ export class TiendasService {
     const fila = (await this.inventario(tiendaId)).find((e) => e.productoId === productoId);
     if (!fila) throw new NotFoundException('La tienda no tiene ese producto en su inventario');
     return fila;
+  }
+
+  /**
+   * Que quien entra puede trabajar en esa tienda (`activasPara`): el cajero
+   * con tienda asignada solo en la suya. Lo que no es suyo se responde como
+   * inexistente, igual que una tienda apagada.
+   */
+  async exigirPropia(usuario: UsuarioAutenticado, tiendaId: string): Promise<Tienda> {
+    const tienda = (await this.activasPara(usuario)).find((t) => t.id === tiendaId);
+    if (!tienda) throw new NotFoundException('Tienda no encontrada');
+    return tienda;
   }
 
   /**
@@ -346,26 +358,101 @@ export class TiendasService {
   }
 
   /**
-   * Piezas prometidas en pedidos sin entregar de la tienda: `productoId` ->
-   * piezas. Los de mostrador de sus turnos y los de la app que se recogen
-   * aqui; un cancelado ya no aparta nada. Lo comparten `disponibles` (lo que
-   * se vende) e `inventario` (lo que ve el gerente) para que no diverjan.
+   * Piezas prometidas de la tienda: `productoId` -> piezas. Las de pedidos sin
+   * entregar —los de mostrador de sus turnos y los de la app que se recogen
+   * aqui; un cancelado ya no aparta nada— y las que manda en transferencias
+   * pendientes: siguen en el anaquel hasta que el destino las acepta, pero ya
+   * tienen dueño. Lo comparten `disponibles` (lo que se vende), `inventario`
+   * (lo que ve el gerente) y `exigirParaTransferir` para que no diverjan.
    */
-  private async prometido(tiendaId: string, ids?: string[]): Promise<Map<string, number>> {
-    const prometidas = await this.prisma.pedidoItem.groupBy({
-      by: ['productoId'],
-      where: {
-        ...(ids && { productoId: { in: ids } }),
-        pedido: {
-          OR: [{ turno: { tiendaId } }, { tiendaId }],
-          metodoEntrega: MetodoEntrega.TIENDA,
-          estado: { not: EstadoPedido.ENTREGADO },
-          estadoPago: { not: EstadoPago.CANCELADO },
+  private async prometido(
+    tiendaId: string,
+    ids?: string[],
+    db: Prisma.TransactionClient = this.prisma,
+  ): Promise<Map<string, number>> {
+    const [enPedidos, enTransferencias] = await Promise.all([
+      db.pedidoItem.groupBy({
+        by: ['productoId'],
+        where: {
+          ...(ids && { productoId: { in: ids } }),
+          pedido: {
+            OR: [{ turno: { tiendaId } }, { tiendaId }],
+            metodoEntrega: MetodoEntrega.TIENDA,
+            estado: { not: EstadoPedido.ENTREGADO },
+            estadoPago: { not: EstadoPago.CANCELADO },
+          },
         },
-      },
-      _sum: { cantidad: true },
-    });
-    return new Map(prometidas.map((p) => [p.productoId, p._sum.cantidad ?? 0]));
+        _sum: { cantidad: true },
+      }),
+      db.transferenciaItem.groupBy({
+        by: ['productoId'],
+        where: {
+          ...(ids && { productoId: { in: ids } }),
+          transferencia: { origenTiendaId: tiendaId, estado: EstadoTransferencia.PENDIENTE },
+        },
+        _sum: { cantidad: true },
+      }),
+    ]);
+    const prometido = new Map<string, number>();
+    for (const p of [...enPedidos, ...enTransferencias]) {
+      prometido.set(p.productoId, (prometido.get(p.productoId) ?? 0) + (p._sum.cantidad ?? 0));
+    }
+    return prometido;
+  }
+
+  /**
+   * Que la tienda puede mandar esas lineas en una transferencia: a cada
+   * producto le alcanza lo que hay menos lo ya prometido. 409
+   * `SIN_EXISTENCIA_EN_TIENDA` con todos los que no alcanzan.
+   *
+   * A diferencia de `faltantes`, no mira el interruptor: un producto que la
+   * tienda puso agotado se puede regresar a bodega o mandar a otra tienda.
+   *
+   * Bloquea antes las filas del anaquel: dos transferencias a la vez no pueden
+   * prometer la misma pieza. La segunda espera y ya cuenta la primera.
+   */
+  async exigirParaTransferir(
+    tx: Prisma.TransactionClient,
+    tiendaId: string,
+    lineas: LineaAMover[],
+  ): Promise<void> {
+    const ids = lineas.map((l) => l.productoId);
+    if (ids.length === 0) return;
+    await tx.$queryRaw`
+      SELECT 1 FROM inventario_tienda
+      WHERE "tiendaId" = ${tiendaId} AND "productoId" IN (${Prisma.join(ids)})
+      FOR UPDATE
+    `;
+    const [existencias, prometido, productos] = await Promise.all([
+      tx.inventarioTienda.findMany({
+        where: { tiendaId, productoId: { in: ids } },
+        select: { productoId: true, cantidad: true },
+      }),
+      this.prometido(tiendaId, ids, tx),
+      tx.producto.findMany({ where: { id: { in: ids } }, select: { id: true, nombre: true } }),
+    ]);
+    const hay = new Map(existencias.map((e) => [e.productoId, e.cantidad]));
+    const nombres = new Map(productos.map((p) => [p.id, p.nombre]));
+
+    const mensajes: string[] = [];
+    for (const l of lineas) {
+      const libre = Math.max((hay.get(l.productoId) ?? 0) - (prometido.get(l.productoId) ?? 0), 0);
+      if (l.cantidad > libre) {
+        const nombre = nombres.get(l.productoId) ?? 'Ese producto';
+        mensajes.push(
+          libre === 0
+            ? `${nombre}: la tienda no tiene piezas libres.`
+            : `${nombre}: mandas ${l.cantidad} y la tienda solo tiene ${libre} libres.`,
+        );
+      }
+    }
+    if (mensajes.length > 0) {
+      throw new ConflictException({
+        statusCode: 409,
+        code: 'SIN_EXISTENCIA_EN_TIENDA',
+        message: mensajes.join(' '),
+      });
+    }
   }
 
   /**

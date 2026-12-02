@@ -77,10 +77,11 @@ interface Aplicacion {
   transferenciaId?: string | null;
 }
 
-/** La transferencia a tienda que provoca un movimiento, y quien lo hace. */
+/** La transferencia que provoca un movimiento de bodega, y quien lo hace. */
 export interface MovimientoDeTransferencia {
   id: string;
   folio: string;
+  /** La otra punta: la tienda a la que va o, si regresa a bodega, de la que viene. */
   tienda: string;
   empleado: string;
   usuarioId: string | null;
@@ -485,7 +486,7 @@ export class InventarioService {
   }
 
   // ----------------------------------------------------------------
-  // Transferencias a tienda
+  // Transferencias con tiendas
   // ----------------------------------------------------------------
 
   /**
@@ -526,6 +527,23 @@ export class InventarioService {
       tipo: TipoMovimiento.SALIDA,
       afecta: AfectaInventario.FISICO,
       observaciones: `${transferencia.tienda} aceptó la transferencia ${transferencia.folio}`,
+    });
+  }
+
+  /**
+   * Mete a bodega lo que una tienda regresa, al aceptar bodega la
+   * transferencia. Entra a los dos saldos (AMBOS): vuelve al estante y queda
+   * otra vez a la venta, como una compra que llega.
+   */
+  async recibirTransferencia(
+    tx: Prisma.TransactionClient,
+    transferencia: MovimientoDeTransferencia,
+    lineas: LineaAMover[],
+  ): Promise<void> {
+    await this.moverTransferencia(tx, transferencia, lineas, {
+      tipo: TipoMovimiento.ENTRADA,
+      afecta: AfectaInventario.AMBOS,
+      observaciones: `Bodega aceptó la transferencia ${transferencia.folio} de ${transferencia.tienda}`,
     });
   }
 
