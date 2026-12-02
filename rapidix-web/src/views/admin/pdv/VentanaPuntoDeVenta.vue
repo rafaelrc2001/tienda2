@@ -140,7 +140,12 @@ function terminarCorreccion(): void {
         :correccion="correccion"
         @terminar-correccion="terminarCorreccion"
       />
-      <PedidosDelTurno v-if="vista === 'pedidos'" :turno="turno" @editar="editar" />
+      <PedidosDelTurno
+        v-if="vista === 'pedidos'"
+        :turno="turno"
+        @editar="editar"
+        @actualizar="cargar"
+      />
     </template>
   </div>
 </template>

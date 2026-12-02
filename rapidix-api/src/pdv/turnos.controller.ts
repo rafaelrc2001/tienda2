@@ -17,6 +17,7 @@ import { UsuarioAutenticado } from '../auth/jwt-payload';
 import { PrevisualizacionCarritoDto } from '../pedidos/carrito.service';
 import { PedidoDto, UltimoPedidoDto } from '../pedidos/pedidos.service';
 import { RegistrarAbonoDto } from '../rutas/dto/corte.dto';
+import { CancelarPedidoDto } from '../pedidos/dto/cancelar-pedido.dto';
 import {
   CatalogoPdvDto,
   ClientePdvDto,
@@ -195,6 +196,21 @@ export class TurnosController {
     @UsuarioActual() usuario: UsuarioAutenticado,
   ): Promise<PedidoDto> {
     return this.pdv.corregirPedido(id, dto, usuario);
+  }
+
+  /**
+   * "Cancelar": deshace un pedido del turno abierto sin sustituirlo. Devuelve
+   * la mercancia y el monedero, y su dinero deja de contar en el corte. Mismos
+   * 409 que corregir (`TURNO_CERRADO`, `PEDIDO_FACTURADO`, `PEDIDO_EN_CAMINO`…).
+   */
+  @Post('pedidos/:id/cancelar')
+  @HttpCode(HttpStatus.OK)
+  cancelarPedido(
+    @Param('id') id: string,
+    @Body() dto: CancelarPedidoDto,
+    @UsuarioActual() usuario: UsuarioAutenticado,
+  ): Promise<PedidoDto> {
+    return this.pdv.cancelarPedido(id, dto.nota, usuario);
   }
 
   /** Autocompletado: los registrados cuyo telefono o nombre contiene lo escrito. */
