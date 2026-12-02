@@ -13,6 +13,10 @@
  * la tienda la acepta en PDV → Inventario. Mientras no la acepte, se cancela
  * desde la tabla de transferencias de abajo.
  *
+ * En esa misma tabla salen las que las tiendas mandan entre ellas y las que
+ * regresan a bodega. Estas últimas se **aceptan** aquí: entran a los dos
+ * saldos, otra vez a la venta. Las que mandó una tienda solo las cancela ella.
+ *
  * Las cantidades capturadas viven en un objeto aparte, **no en el DOM**. Es lo
  * que permite buscar un producto sin perder lo ya capturado: filtrar redibuja
  * la tabla y lo escrito sobrevive.
@@ -60,6 +64,7 @@ const tiendas = ref<Tienda[]>([])
 const tiendaId = ref('')
 const transferencias = ref<Transferencia[]>([])
 const cancelando = ref('')
+const aceptando = ref('')
 const esTransferencia = computed(() => tipo.value === 'TRANSFERENCIA')
 
 // ---- Captura ----
@@ -168,7 +173,7 @@ async function registrar(): Promise<void> {
         lineas: lineas.value,
       })
       ui.exito(
-        `Transferencia ${creada.folio} a ${creada.tienda.nombre} · ${creada.piezas} pieza(s)`,
+        `Transferencia ${creada.folio} a ${creada.destino?.nombre ?? 'bodega'} · ${creada.piezas} pieza(s)`,
       )
       limpiarCantidades()
       await Promise.all([cargarHistorial(), cargarTransferencias()])
@@ -196,6 +201,30 @@ async function registrar(): Promise<void> {
     if (!(fallo instanceof ErrorApi)) ui.errorDeApi(fallo)
   } finally {
     registrando.value = false
+  }
+}
+
+/** Lo que una tienda regresa: entra a bodega a los dos saldos. */
+async function aceptar(transferencia: Transferencia): Promise<void> {
+  if (
+    !confirm(
+      `¿Aceptar la transferencia ${transferencia.folio} de ${transferencia.origen?.nombre}? ` +
+        `Sus ${transferencia.piezas} pieza(s) entran a bodega, otra vez a la venta.`,
+    )
+  ) {
+    return
+  }
+  aceptando.value = transferencia.id
+  try {
+    await http.post(`/admin/inventario/transferencias/${transferencia.id}/aceptar`)
+    ui.exito(`Transferencia ${transferencia.folio} aceptada`)
+    emit('registrado')
+  } catch (fallo) {
+    ui.errorDeApi(fallo)
+  } finally {
+    aceptando.value = ''
+    // También tras un fallo: si la tienda la canceló, tiene que verse.
+    await Promise.all([cargarHistorial(), cargarTransferencias()])
   }
 }
 
@@ -358,15 +387,16 @@ async function cancelar(transferencia: Transferencia): Promise<void> {
       }}
     </p>
 
-    <!-- Transferencias a tienda: lo enviado y en qué va -->
+    <!-- Transferencias: las de bodega, las que regresan a ella y las que las
+         tiendas mandan entre sí -->
     <section v-if="transferencias.length > 0" class="historial">
-      <h4>Transferencias a tienda</h4>
+      <h4>Transferencias</h4>
       <div v-eje-unico class="tabla-scroll">
         <table>
           <thead>
             <tr>
               <th>Folio</th>
-              <th>Tienda</th>
+              <th>Origen → destino</th>
               <th>Productos</th>
               <th class="num">Piezas</th>
               <th>Estatus</th>
@@ -380,7 +410,7 @@ async function cancelar(transferencia: Transferencia): Promise<void> {
                 <span class="obs">{{ fechaHora(t.creadoEn) }}</span>
               </td>
               <td>
-                {{ t.tienda.nombre }}
+                {{ t.origen?.nombre ?? 'Bodega' }} → {{ t.destino?.nombre ?? 'Bodega' }}
                 <span class="capturo">envió {{ t.empleado }}</span>
               </td>
               <td>
@@ -395,15 +425,26 @@ async function cancelar(transferencia: Transferencia): Promise<void> {
                 </span>
                 <span v-if="t.resueltaPor" class="capturo">{{ t.resueltaPor }}</span>
               </td>
+              <!-- Bodega cancela lo que mandó y acepta lo que le regresan; lo
+                   que va de una tienda a otra lo resuelven ellas en su PDV. -->
               <td class="num">
                 <button
-                  v-if="t.estado === 'PENDIENTE'"
+                  v-if="t.estado === 'PENDIENTE' && !t.origen"
                   type="button"
                   class="btn-secondary cancelar"
-                  :disabled="cancelando !== ''"
+                  :disabled="cancelando !== '' || aceptando !== ''"
                   @click="cancelar(t)"
                 >
                   {{ cancelando === t.id ? 'Cancelando…' : 'Cancelar' }}
+                </button>
+                <button
+                  v-else-if="t.estado === 'PENDIENTE' && !t.destino"
+                  type="button"
+                  class="btn-primary cancelar"
+                  :disabled="cancelando !== '' || aceptando !== ''"
+                  @click="aceptar(t)"
+                >
+                  {{ aceptando === t.id ? 'Aceptando…' : 'Aceptar' }}
                 </button>
               </td>
             </tr>

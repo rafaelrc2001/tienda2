@@ -1,11 +1,13 @@
 <script setup lang="ts">
 /**
- * PDV → Inventario: lo que bodega le mandó a la tienda y lo que la tienda tiene.
+ * PDV → Inventario: lo que le mandan a la tienda, lo que la tienda tiene y lo
+ * que ella manda a otra tienda o de regreso a bodega.
  *
  * Es el «recolectar» de Rutas con la tienda en el papel del camión: bodega
- * arma la transferencia (Productos → Movimientos) y aquí se **acepta**. Al
- * aceptarla la mercancía sale del físico de bodega y entra al inventario de la
- * tienda, las dos cosas o ninguna.
+ * (Productos → Movimientos) u otra tienda arma la transferencia y aquí se
+ * **acepta**. Al aceptarla la mercancía sale del origen y entra al inventario
+ * de la tienda, las dos cosas o ninguna. Lo que esta tienda manda va en
+ * `TransferirDesdeTienda`.
  *
  * El inventario es de solo lectura por lo mismo que el de bodega: sube con las
  * transferencias y baja con lo que el punto de venta entrega. Entre que un
@@ -21,6 +23,7 @@ import { ErrorApi, http } from '@/api/http'
 import { useUiStore } from '@/stores/ui'
 import { fechaHora } from '@/utils/formato'
 import SkeletonList from '@/components/SkeletonList.vue'
+import TransferirDesdeTienda from './TransferirDesdeTienda.vue'
 import type { ExistenciaTienda, Tienda, Transferencia } from '@/api/tipos'
 import {
   ordenarInventarioTienda,
@@ -85,10 +88,14 @@ const visibles = computed<ExistenciaTienda[]>(() => {
   return ordenarInventarioTienda(filtradas, orden.value)
 })
 
-onMounted(cargar)
+onMounted(() => cargar())
 
-async function cargar(): Promise<void> {
-  cargando.value = true
+/**
+ * `conEsqueleto` en falso recarga sin el esqueleto: tras mandar o cancelar una
+ * transferencia no se desmonta lo de abajo ni se pierde el scroll.
+ */
+async function cargar(conEsqueleto = true): Promise<void> {
+  if (conEsqueleto) cargando.value = true
   error.value = ''
   try {
     const id = props.tienda.id
@@ -139,7 +146,7 @@ async function aceptar(transferencia: Transferencia): Promise<void> {
   if (
     !confirm(
       `¿Aceptar la transferencia ${transferencia.folio}? Sus ${transferencia.piezas} pieza(s) ` +
-        `entran al inventario de ${transferencia.tienda.nombre}.`,
+        `entran al inventario de ${props.tienda.nombre}.`,
     )
   ) {
     return
@@ -174,7 +181,10 @@ async function aceptar(transferencia: Transferencia): Promise<void> {
           <div class="encabezado">
             <div>
               <span class="folio">{{ t.folio }}</span>
-              <span class="sub">{{ fechaHora(t.creadoEn) }} · Envía {{ t.empleado }}</span>
+              <span class="sub">
+                {{ fechaHora(t.creadoEn) }} · Desde {{ t.origen?.nombre ?? 'Bodega' }} · Envía
+                {{ t.empleado }}
+              </span>
               <span v-if="t.observaciones" class="sub">{{ t.observaciones }}</span>
             </div>
             <button
@@ -203,6 +213,8 @@ async function aceptar(transferencia: Transferencia): Promise<void> {
         </div>
       </template>
       <p v-else class="empty-block">No hay transferencias por aceptar.</p>
+
+      <TransferirDesdeTienda :tienda="tienda" :existencias="existencias" @cambio="cargar(false)" />
 
       <h4>Inventario de la tienda</h4>
       <input

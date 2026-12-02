@@ -517,7 +517,10 @@ model Tienda {
   actualizadoEn DateTime @updatedAt
 
   existencias    InventarioTienda[]
-  transferencias Transferencia[]
+  /// Las que recibe: de bodega o de otra tienda.
+  transferencias Transferencia[] @relation("TransferenciaDestino")
+  /// Las que manda: a otra tienda o de regreso a bodega.
+  transferenciasEnviadas Transferencia[] @relation("TransferenciaOrigen")
   turnos         TurnoPdv[]
   /// Los pedidos de la app que se recogen aqui.
   pedidos        Pedido[]
@@ -558,16 +561,20 @@ model InventarioTienda {
 }
 
 enum EstadoTransferencia {
-  /// Bodega ya la aparto; la tienda todavia no la recibe.
+  /// El origen ya la aparto; el destino todavia no la recibe.
   PENDIENTE
-  /// La tienda la acepto: salio del fisico de bodega y entro a su inventario.
+  /// El destino la acepto: salio del origen y entro a su inventario.
   ACEPTADA
   /// Se cancelo antes de aceptarse: lo apartado volvio a estar disponible.
   CANCELADA
 }
 
-/// Mercancia que bodega manda a una tienda. Es a la tienda lo que el pedido es
-/// a la ruta: bodega la arma y la tienda la "recolecta" al aceptarla.
+/// Mercancia que va de un lugar a otro: de bodega a una tienda, de una tienda
+/// a otra o de una tienda de regreso a bodega. Es al destino lo que el pedido
+/// es a la ruta: el origen la arma y el destino la "recolecta" al aceptarla.
+///
+/// Null en cualquiera de los dos lados es bodega; los dos a la vez no (el
+/// CHECK `transferencias_origen_destino_check`), ni la misma tienda en ambos.
 ///
 /// Quien la crea y quien la resuelve se congelan con su nombre y sin llave
 /// foranea, igual que en `movimientos_inventario`.
@@ -576,12 +583,17 @@ model Transferencia {
   /// TRA000123, de la secuencia `transferencias_folio_seq`.
   folio String @unique
 
-  tiendaId String
-  tienda   Tienda @relation(fields: [tiendaId], references: [id])
+  /// El destino. Null = regresa a bodega.
+  tiendaId String?
+  tienda   Tienda? @relation("TransferenciaDestino", fields: [tiendaId], references: [id])
+
+  /// El origen. Null = sale de bodega, el caso de siempre.
+  origenTiendaId String?
+  origenTienda   Tienda? @relation("TransferenciaOrigen", fields: [origenTiendaId], references: [id])
 
   estado EstadoTransferencia @default(PENDIENTE)
 
-  /// Quien movio la mercancia en bodega. Texto libre, como en los movimientos.
+  /// Quien movio la mercancia en el origen. Texto libre, como en los movimientos.
   empleado      String
   observaciones String?
 
@@ -597,6 +609,7 @@ model Transferencia {
   items TransferenciaItem[]
 
   @@index([tiendaId, estado])
+  @@index([origenTiendaId, estado])
   @@index([creadoEn])
   @@map("transferencias")
 }

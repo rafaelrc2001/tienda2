@@ -10,7 +10,8 @@ import { UsuarioAutenticado } from '../auth/jwt-payload';
 
 /**
  * Administracion -> Productos, ventana Movimientos: el lado de bodega de una
- * transferencia. Aqui se arma y, mientras la tienda no la acepte, se cancela.
+ * transferencia. Aqui se arma la que sale de bodega y, mientras la tienda no
+ * la acepte, se cancela; y se acepta la que una tienda regresa a bodega.
  *
  * Comparte prefijo con `AdminInventarioController` y su misma seccion: quien
  * mueve la mercancia de bodega es quien la manda a una tienda.
@@ -61,6 +62,16 @@ export class AdminTransferenciasController {
     @Param('id') id: string,
     @UsuarioActual() usuario: UsuarioAutenticado,
   ): Promise<TransferenciaDto> {
-    return this.transferencias.cancelar(id, usuario);
+    return this.transferencias.cancelar(id, usuario, 'bodega');
+  }
+
+  /** Lo que una tienda regresa: entra a bodega, otra vez a la venta. */
+  @Post('transferencias/:id/aceptar')
+  @HttpCode(HttpStatus.OK)
+  aceptar(
+    @Param('id') id: string,
+    @UsuarioActual() usuario: UsuarioAutenticado,
+  ): Promise<TransferenciaDto> {
+    return this.transferencias.aceptar(id, usuario, 'bodega');
   }
 }
