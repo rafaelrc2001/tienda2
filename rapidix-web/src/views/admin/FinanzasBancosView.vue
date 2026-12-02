@@ -9,7 +9,8 @@
  * uno escrito; sin ninguno antes, el saldo inicial se escribe. Los saldos los
  * encadena la API. Dentro del periodo, «+ Agregar
  * movimiento» abre un renglón debajo del último para escribir el siguiente, y
- * el ✎ de un renglón lo vuelve editable en su sitio con los mismos campos.
+ * el ✎ de un renglón deja corregir en su sitio solo la referencia (el
+ * concepto), esté o no en una factura global: lo demás no se edita.
  *
  * La cantidad lleva signo: lo que sale del banco va en negativo. El saldo lo
  * suma la API; aquí no se suma nada.
@@ -269,6 +270,10 @@ watch(capturando, (abierto) => {
 })
 /** El movimiento que se corrige; null es que se agrega uno nuevo al final. */
 const editandoId = ref<string | null>(null)
+/** Al corregir, lo que no se edita se pinta tal como está guardado. */
+const editando = computed(
+  () => periodo.value?.movimientos.find((m) => m.id === editandoId.value) ?? null,
+)
 
 /**
  * Lo que pinta la tabla: los movimientos y, al capturar, el renglón de los
@@ -319,6 +324,7 @@ const nuevo = ref({
 const errorMovimiento = ref('')
 const guardandoMovimiento = ref(false)
 const campoFecha = ref<HTMLInputElement | null>(null)
+const campoReferencia = ref<HTMLInputElement | null>(null)
 
 /** Los límites del campo de fecha: el primer y el último día del mes del periodo. */
 const limites = computed(() => {
@@ -347,7 +353,7 @@ async function empezarCaptura(): Promise<void> {
   campoFecha.value?.focus()
 }
 
-/** Vuelve editable un renglón, con lo que ya tiene escrito. */
+/** Abre la referencia de un renglón para corregirla; lo demás queda fijo. */
 async function empezarEdicion(m: MovimientoBancario): Promise<void> {
   nuevo.value = {
     fecha: m.fecha,
@@ -360,7 +366,7 @@ async function empezarEdicion(m: MovimientoBancario): Promise<void> {
   errorMovimiento.value = ''
   capturando.value = true
   await nextTick()
-  campoFecha.value?.focus()
+  campoReferencia.value?.focus()
 }
 
 function cancelarCaptura(): void {
@@ -388,6 +394,10 @@ function sigueEnPantalla(id: string): boolean {
 async function guardarMovimiento(): Promise<void> {
   if (!periodo.value || guardandoMovimiento.value) return
   errorMovimiento.value = ''
+  if (editandoId.value) {
+    await guardarReferencia(editandoId.value)
+    return
+  }
   if (!nuevo.value.fecha) {
     errorMovimiento.value = 'Escribe la fecha.'
     return
@@ -413,20 +423,13 @@ async function guardarMovimiento(): Promise<void> {
   }
   guardandoMovimiento.value = true
   try {
-    // Al editar se manda el renglón entero: lo que se dejó vacío se borra.
-    const respuesta = editandoId.value
-      ? await http.put<PeriodoBancario>(
-          `/admin/finanzas/bancos/movimientos/${editandoId.value}`,
-          cuerpo,
-        )
-      : await http.post<PeriodoBancario>(
-          `/admin/finanzas/bancos/periodos/${id}/movimientos`,
-          cuerpo,
-        )
+    const respuesta = await http.post<PeriodoBancario>(
+      `/admin/finanzas/bancos/periodos/${id}/movimientos`,
+      cuerpo,
+    )
     if (sigueEnPantalla(id)) {
       periodo.value = respuesta
       capturando.value = false
-      editandoId.value = null
     }
     void refrescarResumen(respuesta.cuentaId)
   } catch (fallo) {
@@ -435,6 +438,36 @@ async function guardarMovimiento(): Promise<void> {
     else {
       errorMovimiento.value =
         fallo instanceof ErrorApi ? fallo.message : 'No se pudo guardar el movimiento.'
+    }
+  } finally {
+    guardandoMovimiento.value = false
+  }
+}
+
+/**
+ * Corregir un renglón: solo viaja la referencia. El saldo no cambia, así que
+ * no hace falta releer el resumen de la cuenta.
+ */
+async function guardarReferencia(movimientoId: string): Promise<void> {
+  if (!periodo.value) return
+  const id = periodo.value.id
+  const referencia = nuevo.value.referencia.trim()
+  guardandoMovimiento.value = true
+  try {
+    // Vacía se manda igual: así se borra la que tenía.
+    const respuesta = await http.put<PeriodoBancario>(
+      `/admin/finanzas/bancos/movimientos/${movimientoId}`,
+      { referencia },
+    )
+    if (sigueEnPantalla(id)) {
+      periodo.value = respuesta
+      capturando.value = false
+    }
+  } catch (fallo) {
+    if (!sigueEnPantalla(id)) ui.errorDeApi(fallo)
+    else {
+      errorMovimiento.value =
+        fallo instanceof ErrorApi ? fallo.message : 'No se pudo guardar la referencia.'
     }
   } finally {
     guardandoMovimiento.value = false
@@ -695,19 +728,21 @@ async function alFacturar(factura: FacturaGlobal | null): Promise<void> {
                   <td class="metodo">{{ nombreMetodoPago(fila.m.metodo) }}</td>
                   <td>{{ fila.m.referencia ?? '' }}</td>
                   <td class="acciones">
-                    <!-- Un depósito dentro de una factura global ya no se edita ni se
-                       borra. Mientras se captura otro renglón, tampoco. -->
-                    <span v-if="!fila.m.facturaGlobalId && !capturando" class="botones-fila">
+                    <!-- La referencia se corrige siempre; borrar, solo si el depósito
+                       no está en una factura global. Mientras se captura otro renglón,
+                       nada. -->
+                    <span v-if="!capturando" class="botones-fila">
                       <button
                         type="button"
                         class="quitar"
-                        :aria-label="`Editar el movimiento del ${fechaCorta(fila.m.fecha)}`"
-                        title="Editar"
+                        :aria-label="`Editar la referencia del movimiento del ${fechaCorta(fila.m.fecha)}`"
+                        title="Editar referencia"
                         @click="empezarEdicion(fila.m)"
                       >
                         ✎
                       </button>
                       <button
+                        v-if="!fila.m.facturaGlobalId"
                         type="button"
                         class="quitar"
                         :aria-label="`Eliminar el movimiento del ${fechaCorta(fila.m.fecha)}`"
@@ -723,60 +758,72 @@ async function alFacturar(factura: FacturaGlobal | null): Promise<void> {
                 <!-- El renglón que se está escribiendo: al final o en lugar del que se edita. -->
                 <tr v-else class="captura">
                   <td v-if="seleccionando" class="casilla" />
-                  <td class="fecha">
-                    <!-- Ref por función: dentro del v-for, `ref="…"` llenaría un arreglo. -->
-                    <input
-                      :ref="(el) => (campoFecha = el as HTMLInputElement | null)"
-                      v-model="nuevo.fecha"
-                      class="form-input"
-                      type="date"
-                      :min="limites.min"
-                      :max="limites.max"
-                      aria-label="Fecha"
-                    />
-                  </td>
-                  <td class="factura">
-                    <input
-                      v-model="nuevo.factura"
-                      class="form-input"
-                      type="text"
-                      maxlength="8"
-                      placeholder="A1127"
-                      aria-label="Factura"
-                    />
-                  </td>
-                  <td>
-                    <span class="cantidad">
-                      <button
-                        type="button"
-                        class="signo"
-                        title="Cambiar el signo"
-                        aria-label="Cambiar el signo"
-                        @click="cambiarSigno"
-                      >
-                        ±
-                      </button>
+                  <!-- Al corregir, solo la referencia lleva campo: lo demás se ve como está. -->
+                  <template v-if="editando">
+                    <td class="fecha">{{ fechaCorta(editando.fecha) }}</td>
+                    <td class="factura">{{ editando.factura ?? '—' }}</td>
+                    <td class="num importe" :class="{ negativo: editando.cantidad < 0 }">
+                      {{ dinero(editando.cantidad) }}
+                    </td>
+                    <td class="metodo">{{ nombreMetodoPago(editando.metodo) }}</td>
+                  </template>
+                  <template v-else>
+                    <td class="fecha">
+                      <!-- Ref por función: dentro del v-for, `ref="…"` llenaría un arreglo. -->
                       <input
-                        v-model="nuevo.cantidad"
-                        class="form-input monto"
-                        type="text"
-                        inputmode="decimal"
-                        autocomplete="off"
-                        placeholder="0.00"
-                        aria-label="Cantidad"
-                        @keyup.enter="guardarMovimiento"
+                        :ref="(el) => (campoFecha = el as HTMLInputElement | null)"
+                        v-model="nuevo.fecha"
+                        class="form-input"
+                        type="date"
+                        :min="limites.min"
+                        :max="limites.max"
+                        aria-label="Fecha"
                       />
-                    </span>
-                  </td>
-                  <td class="metodo">
-                    <select v-model="nuevo.metodo" class="form-input" aria-label="Método de pago">
-                      <option v-for="metodo in METODOS" :key="metodo" :value="metodo">
-                        {{ nombreMetodoPago(metodo) }}
-                      </option>
-                    </select>
-                  </td>
+                    </td>
+                    <td class="factura">
+                      <input
+                        v-model="nuevo.factura"
+                        class="form-input"
+                        type="text"
+                        maxlength="8"
+                        placeholder="A1127"
+                        aria-label="Factura"
+                      />
+                    </td>
+                    <td>
+                      <span class="cantidad">
+                        <button
+                          type="button"
+                          class="signo"
+                          title="Cambiar el signo"
+                          aria-label="Cambiar el signo"
+                          @click="cambiarSigno"
+                        >
+                          ±
+                        </button>
+                        <input
+                          v-model="nuevo.cantidad"
+                          class="form-input monto"
+                          type="text"
+                          inputmode="decimal"
+                          autocomplete="off"
+                          placeholder="0.00"
+                          aria-label="Cantidad"
+                          @keyup.enter="guardarMovimiento"
+                        />
+                      </span>
+                    </td>
+                    <td class="metodo">
+                      <select v-model="nuevo.metodo" class="form-input" aria-label="Método de pago">
+                        <option v-for="metodo in METODOS" :key="metodo" :value="metodo">
+                          {{ nombreMetodoPago(metodo) }}
+                        </option>
+                      </select>
+                    </td>
+                  </template>
                   <td>
                     <input
+                      :ref="(el) => (campoReferencia = el as HTMLInputElement | null)"
                       v-model="nuevo.referencia"
                       class="form-input"
                       type="text"
@@ -821,7 +868,7 @@ async function alFacturar(factura: FacturaGlobal | null): Promise<void> {
                 guardandoMovimiento
                   ? 'Guardando…'
                   : editandoId
-                    ? 'Guardar cambios'
+                    ? 'Guardar referencia'
                     : 'Guardar movimiento'
               }}
             </button>

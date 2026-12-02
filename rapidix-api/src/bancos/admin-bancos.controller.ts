@@ -19,7 +19,7 @@ import {
   EstadoCuentaDto,
   PeriodoBancarioDto,
 } from './bancos.service';
-import { AbrirPeriodoDto, NuevoMovimientoDto } from './dto/bancos.dto';
+import { AbrirPeriodoDto, EditarMovimientoDto, NuevoMovimientoDto } from './dto/bancos.dto';
 
 /**
  * Administracion -> Finanzas -> Bancos: el estado de cuenta de cada cuenta
@@ -71,11 +71,11 @@ export class AdminBancosController {
     return this.bancos.agregarMovimiento(id, dto, usuario.sub);
   }
 
-  /** Reemplaza el renglon entero. Devuelve el periodo con su saldo recalculado. */
+  /** Cambia solo la referencia del renglon. Devuelve el periodo. */
   @Put('movimientos/:id')
   editarMovimiento(
     @Param('id') id: string,
-    @Body() dto: NuevoMovimientoDto,
+    @Body() dto: EditarMovimientoDto,
   ): Promise<PeriodoBancarioDto> {
     return this.bancos.editarMovimiento(id, dto);
   }

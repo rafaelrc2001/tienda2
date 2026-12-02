@@ -7,7 +7,7 @@ import {
 import { EstadoFactura, MetodoPago, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { diaEn, zonaDelNegocio } from '../ingresos/rango-de-fechas';
-import { AbrirPeriodoDto, NuevoMovimientoDto } from './dto/bancos.dto';
+import { AbrirPeriodoDto, EditarMovimientoDto, NuevoMovimientoDto } from './dto/bancos.dto';
 import { diaDentroDelMes, encadenarSaldos, Mes, mesDelDia, mesSiguiente, Saldos } from './saldos';
 
 const Decimal = Prisma.Decimal;
@@ -240,45 +240,24 @@ export class BancosService {
   }
 
   /**
-   * Corregir un renglon: se reemplaza entero con lo que llega (un campo
-   * opcional que no viene queda vacio), con las mismas reglas que al
-   * agregarlo. El saldo no se toca porque no se guarda: se vuelve a encadenar.
+   * Corregir un renglon: solo se cambia la referencia (el concepto). Fecha,
+   * factura, cantidad y metodo no se tocan nunca: son lo que cuadra con el
+   * banco y, si el deposito ya esta en una factura global, con el CFDI. La
+   * referencia no sale en el CFDI, por eso se corrige aunque este facturado.
    */
   async editarMovimiento(
     movimientoId: string,
-    dto: NuevoMovimientoDto,
+    dto: EditarMovimientoDto,
   ): Promise<PeriodoBancarioDto> {
     const movimiento = await this.prisma.movimientoBancario.findUnique({
       where: { id: movimientoId },
-      include: { periodo: { select: { anio: true, mes: true } } },
+      select: { periodoId: true },
     });
     if (!movimiento) throw new NotFoundException('El movimiento no existe');
-    // Igual que al borrar: cambiarle la cantidad o la fecha dejaria un CFDI
-    // que ya no cuadra con lo que dice cubrir.
-    if (movimiento.facturaGlobalId) {
-      throw new ConflictException({
-        statusCode: 409,
-        code: 'MOVIMIENTO_FACTURADO',
-        message: 'Este movimiento está en una factura global: no se puede editar.',
-      });
-    }
-    if (!diaDentroDelMes(dto.fecha, movimiento.periodo)) {
-      throw new BadRequestException({
-        statusCode: 400,
-        code: 'FECHA_FUERA_DEL_PERIODO',
-        message: `La fecha tiene que ser un día de ${nombreMes(movimiento.periodo)}.`,
-      });
-    }
 
     await this.prisma.movimientoBancario.update({
       where: { id: movimientoId },
-      data: {
-        fecha: new Date(`${dto.fecha}T00:00:00Z`),
-        factura: dto.factura ?? null,
-        cantidad: new Decimal(dto.cantidad),
-        metodo: dto.metodo,
-        referencia: dto.referencia ?? null,
-      },
+      data: { referencia: dto.referencia ?? null },
     });
     return this.verPeriodo(movimiento.periodoId);
   }
