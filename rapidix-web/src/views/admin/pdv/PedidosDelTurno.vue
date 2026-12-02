@@ -77,13 +77,6 @@ async function editar(pedido: Pedido): Promise<void> {
 
 <template>
   <div class="pedidos-turno">
-    <p class="ayuda">
-      Si te equivocaste en un pedido, tócale «Editar»: se abre en la caja para corregirlo. Al
-      guardar, el pedido equivocado se cancela y lo sustituye uno nuevo. «Cancelar» lo deshace sin
-      sustituirlo: la mercancía regresa al inventario y su dinero ya no cuenta en el corte. Solo
-      mientras el turno siga abierto: después del corte de caja ya no se pueden modificar.
-    </p>
-
     <div v-if="turno.pedidos.length > 0" class="tabla-envoltorio">
       <table class="tabla tabla-pedidos">
         <thead>
@@ -150,13 +143,6 @@ async function editar(pedido: Pedido): Promise<void> {
 </template>
 
 <style scoped>
-.ayuda {
-  font-size: 11.5px;
-  color: var(--muted);
-  line-height: 1.45;
-  margin: 0 0 10px;
-}
-
 .tabla-pedidos {
   min-width: 640px;
 }
