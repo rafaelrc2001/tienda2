@@ -1118,6 +1118,54 @@ export class PdvService {
   }
 
   /**
+   * "Cancelar" un pedido del turno: la mitad de la correccion sin capturar el
+   * bueno. Mismos candados (`exigirCorregible`: turno abierto, del mostrador,
+   * sin factura ni abonos, a domicilio sin empezar) y mismos efectos:
+   *
+   * - Lo que el cliente ya se llevo regresa al anaquel de la tienda; lo que no
+   *   se habia entregado solo deja de estar prometido.
+   * - `cancelarEnTransaccion` devuelve lo demas: lo apartado en bodega si iba a
+   *   domicilio, el monedero que uso, el cashback que gano y su gasto.
+   * - El dinero deja de contar en el corte de caja: el corte ignora los
+   *   cancelados (`corte-de-caja.ts`).
+   *
+   * Con el turno bloqueado primero, como al corregir: el corte espera o la
+   * cancelacion se encuentra el turno ya cortado (409 `TURNO_CERRADO`).
+   */
+  async cancelarPedido(
+    pedidoId: string,
+    nota: string | undefined,
+    usuario: UsuarioAutenticado,
+  ): Promise<PedidoDto> {
+    const quien = actorDe(usuario);
+    // Antes de abrir la transaccion, para responder con el motivo claro.
+    const previo = await PdvService.exigirCorregible(this.prisma, pedidoId, usuario);
+
+    await this.prisma.$transaction(async (tx) => {
+      await PdvService.bloquearAbierto(tx, previo.turnoId, usuario);
+      await FlujoPedidosService.bloquearFila(tx, pedidoId);
+      // Releido con todo bloqueado: entre medias pudo entregarse o facturarse.
+      const pedido = await PdvService.exigirCorregible(tx, pedidoId, usuario);
+
+      if (
+        pedido.estado === EstadoPedido.ENTREGADO &&
+        pedido.metodoEntrega === MetodoEntrega.TIENDA
+      ) {
+        await this.tiendas.entrar(tx, pedido.turno.tiendaId, pedido.items);
+      }
+      await this.finanzas.cancelarEnTransaccion(
+        tx,
+        pedidoId,
+        quien,
+        nota?.trim() || 'Cancelado en el punto de venta.',
+      );
+      this.logger.log(`Pedido ${pedido.folio} cancelado en el PDV por ${usuario.nombre}`);
+    });
+
+    return this.pedidos.detalle(pedidoId);
+  }
+
+  /**
    * El pedido con lo que hace falta para corregirlo, ya comprobado: es del
    * mostrador de un turno de quien pregunta, el turno sigue abierto y nada lo
    * bloquea (`bloqueoDeCorreccion`).

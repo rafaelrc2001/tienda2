@@ -9,6 +9,11 @@
  * cancela el equivocado y captura el bueno en el mismo turno. Cuáles se
  * pueden corregir lo dice la API (`corregibles`): con el corte hecho ya no
  * hay ninguno.
+ *
+ * «Cancelar» va en los mismos: deshace el pedido sin sustituirlo. La API
+ * devuelve la mercancía al anaquel (o a bodega) y el monedero, y su dinero
+ * deja de contar en el corte de caja. El pedido se queda en la lista,
+ * apagado, porque es historia del turno.
  */
 import { ref } from 'vue'
 import { http } from '@/api/http'
@@ -17,12 +22,40 @@ import { dinero, fechaHora, nombreEstadoPedido } from '@/utils/formato'
 import type { CorreccionPdv, Pedido, TurnoPdvConPedidos } from '@/api/tipos'
 
 const props = defineProps<{ turno: TurnoPdvConPedidos }>()
-const emit = defineEmits<{ editar: [correccion: CorreccionPdv] }>()
+const emit = defineEmits<{ editar: [correccion: CorreccionPdv]; actualizar: [] }>()
 
 const ui = useUiStore()
 
-/** El pedido cuyos datos se están pidiendo: uno a la vez. */
+/** El pedido cuyos datos se están pidiendo o que se está cancelando: uno a la vez. */
 const abriendo = ref('')
+const cancelando = ref('')
+
+async function cancelar(pedido: Pedido): Promise<void> {
+  if (abriendo.value || cancelando.value) return
+  // `prompt` hace de confirmación y de motivo a la vez: «Cancelar» del
+  // diálogo no cancela nada; aceptar en blanco deja el motivo por defecto.
+  const motivo = prompt(
+    `¿Cancelar el pedido ${pedido.folio} por ${dinero(pedido.total)}?\n` +
+      'La mercancía regresa al inventario y el dinero deja de contar en el corte.\n\n' +
+      'Motivo (opcional):',
+    '',
+  )
+  if (motivo === null) return
+  cancelando.value = pedido.id
+  try {
+    await http.post(`/admin/pdv/pedidos/${pedido.id}/cancelar`, {
+      nota: motivo.trim() || undefined,
+    })
+    ui.exito(`Pedido ${pedido.folio} cancelado`)
+  } catch (fallo) {
+    // 409: se facturó, Operaciones lo empezó o se hizo el corte mientras tanto.
+    ui.errorDeApi(fallo)
+  } finally {
+    cancelando.value = ''
+    // También tras un fallo: la lista enseña cómo quedó de verdad.
+    emit('actualizar')
+  }
+}
 
 function corregible(pedido: Pedido): boolean {
   return props.turno.corregibles.includes(pedido.id)
@@ -46,8 +79,9 @@ async function editar(pedido: Pedido): Promise<void> {
   <div class="pedidos-turno">
     <p class="ayuda">
       Si te equivocaste en un pedido, tócale «Editar»: se abre en la caja para corregirlo. Al
-      guardar, el pedido equivocado se cancela y lo sustituye uno nuevo. Solo mientras el turno siga
-      abierto: después del corte de caja ya no se pueden modificar.
+      guardar, el pedido equivocado se cancela y lo sustituye uno nuevo. «Cancelar» lo deshace sin
+      sustituirlo: la mercancía regresa al inventario y su dinero ya no cuenta en el corte. Solo
+      mientras el turno siga abierto: después del corte de caja ya no se pueden modificar.
     </p>
 
     <div v-if="turno.pedidos.length > 0" class="tabla-envoltorio">
@@ -87,16 +121,25 @@ async function editar(pedido: Pedido): Promise<void> {
             <td>
               <span class="mini-tag">{{ nombreEstadoPedido(p.estado, p.pago.estado) }}</span>
             </td>
-            <td class="num">
-              <button
-                v-if="corregible(p)"
-                type="button"
-                class="enlace"
-                :disabled="abriendo !== ''"
-                @click="editar(p)"
-              >
-                {{ abriendo === p.id ? 'Abriendo…' : 'Editar' }}
-              </button>
+            <td class="num acciones">
+              <template v-if="corregible(p)">
+                <button
+                  type="button"
+                  class="enlace"
+                  :disabled="abriendo !== '' || cancelando !== ''"
+                  @click="editar(p)"
+                >
+                  {{ abriendo === p.id ? 'Abriendo…' : 'Editar' }}
+                </button>
+                <button
+                  type="button"
+                  class="enlace cancelar"
+                  :disabled="abriendo !== '' || cancelando !== ''"
+                  @click="cancelar(p)"
+                >
+                  {{ cancelando === p.id ? 'Cancelando…' : 'Cancelar' }}
+                </button>
+              </template>
             </td>
           </tr>
         </tbody>
@@ -126,6 +169,19 @@ async function editar(pedido: Pedido): Promise<void> {
   font-family: var(--font-heading);
   font-weight: 700;
   white-space: nowrap;
+}
+
+.acciones {
+  white-space: nowrap;
+}
+
+.acciones .enlace + .enlace {
+  margin-left: 14px;
+}
+
+/* Rojo de lo que no tiene vuelta atrás, para no confundirlo con «Editar». */
+.enlace.cancelar {
+  color: var(--terracotta-dark);
 }
 
 /* El cancelado se queda en la lista —es historia del turno— pero apagado. */
