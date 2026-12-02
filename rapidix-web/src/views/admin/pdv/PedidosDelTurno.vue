@@ -18,7 +18,7 @@
 import { ref } from 'vue'
 import { http } from '@/api/http'
 import { useUiStore } from '@/stores/ui'
-import { dinero, fechaHora, nombreEstadoPedido } from '@/utils/formato'
+import { dinero, fechaNumerica, nombreEstadoPedido } from '@/utils/formato'
 import type { CorreccionPdv, Pedido, TurnoPdvConPedidos } from '@/api/tipos'
 
 const props = defineProps<{ turno: TurnoPdvConPedidos }>()
@@ -98,7 +98,7 @@ async function editar(pedido: Pedido): Promise<void> {
             :class="{ cancelado: p.pago.estado === 'CANCELADO' }"
           >
             <td class="folio">{{ p.folio }}</td>
-            <td class="fecha">{{ fechaHora(p.creadoEn) }}</td>
+            <td class="fecha">{{ fechaNumerica(p.creadoEn) }}</td>
             <td>{{ p.clienteNombre }}</td>
             <td>{{ p.metodoEntrega === 'TIENDA' ? 'En tienda' : 'A domicilio' }}</td>
             <td>
