@@ -49,7 +49,12 @@ import {
 } from '../rutas/estado-del-corte';
 import { PedidoDto, PedidosService, UltimoPedidoDto } from '../pedidos/pedidos.service';
 import { TiendasService } from '../tiendas/tiendas.service';
-import { PedidoDelTurno, productosEntregados, totalesDelTurno } from './corte-de-caja';
+import {
+  PedidoDelTurno,
+  productosEntregados,
+  productosVendidos,
+  totalesDelTurno,
+} from './corte-de-caja';
 import { bloqueoDeCorreccion, saldoTrasCancelar } from './correccion';
 import {
   AbrirTurnoDto,
@@ -175,6 +180,8 @@ export type TurnoConPedidosDto = TurnoDto & {
   pedidos: PedidoDto[];
   /** Lo que salio de la tienda, sumado por producto. */
   productosEntregados: ProductoEntregadoDto[];
+  /** Lo que el turno vendio, del mas vendido al menos: ver `productosVendidos`. */
+  productosVendidos: ProductoEntregadoDto[];
   /**
    * Los ids de los pedidos que todavia se pueden corregir (`bloqueoDeCorreccion`).
    * Vacio en un turno cortado. Lo decide la API para que el boton «Editar» no
@@ -304,7 +311,13 @@ export class PdvService {
         }),
       );
       this.logger.log(`Turno ${turno.folio} abierto en ${tienda.nombre} por ${usuario.nombre}`);
-      return { ...PdvService.aDto(turno), pedidos: [], productosEntregados: [], corregibles: [] };
+      return {
+        ...PdvService.aDto(turno),
+        pedidos: [],
+        productosEntregados: [],
+        productosVendidos: [],
+        corregibles: [],
+      };
     } catch (fallo) {
       if (fallo instanceof Prisma.PrismaClientKnownRequestError && fallo.code === 'P2002') {
         throw new ConflictException({
@@ -1404,18 +1417,24 @@ export class PdvService {
       { creadoEn: 'desc' },
       LIMITE_PEDIDOS,
     );
+    // Salen de los mismos pedidos que viajan: la tabla y sus sumas no divergen.
+    const conProductos = pedidos.map((p) => ({
+      estado: p.estado,
+      estadoPago: p.pago.estado,
+      metodoEntrega: p.metodoEntrega,
+      items: p.items,
+    }));
     return {
       ...PdvService.aDto(turno),
       pedidos,
-      // Sale de los mismos pedidos que viajan: la tabla y su suma no divergen.
-      productosEntregados: productosEntregados(
-        pedidos.map((p) => ({
-          estado: p.estado,
-          estadoPago: p.pago.estado,
-          metodoEntrega: p.metodoEntrega,
-          items: p.items,
-        })),
-      ).map((p) => ({ ...p, importe: p.importe.toNumber() })),
+      productosEntregados: productosEntregados(conProductos).map((p) => ({
+        ...p,
+        importe: p.importe.toNumber(),
+      })),
+      productosVendidos: productosVendidos(conProductos).map((p) => ({
+        ...p,
+        importe: p.importe.toNumber(),
+      })),
       corregibles:
         turno.cerradoEn === null
           ? pedidos

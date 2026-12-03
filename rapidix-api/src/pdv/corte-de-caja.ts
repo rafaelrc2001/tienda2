@@ -144,6 +144,38 @@ export function productosEntregados(pedidos: PedidoConProductos[]): ProductoEntr
   return [...porProducto.values()].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
 }
 
+/**
+ * Lo que el turno vendio, sumado por producto y del mas vendido al menos
+ * vendido (empates por nombre). Es la vista informativa del turno en el PDV.
+ *
+ * A diferencia de `productosEntregados` cuenta todo pedido vivo del turno, sea
+ * para llevar, a domicilio o a credito: se vendio aunque Rutas no lo haya
+ * llevado. Solo quedan fuera los cancelados, y eso basta para que un pedido
+ * editado cuente con su cantidad nueva: corregir en el PDV cancela el original
+ * y crea otro en el mismo turno (`PdvService.corregir`).
+ */
+export function productosVendidos(pedidos: PedidoConProductos[]): ProductoEntregado[] {
+  const porProducto = new Map<string, ProductoEntregado>();
+  for (const pedido of pedidos) {
+    if (pedido.estadoPago === EstadoPago.CANCELADO) continue;
+    for (const item of pedido.items) {
+      const suma = porProducto.get(item.productoId) ?? {
+        productoId: item.productoId,
+        nombre: item.nombre,
+        unidad: item.unidad,
+        cantidad: 0,
+        importe: new Decimal(0),
+      };
+      suma.cantidad += item.cantidad;
+      suma.importe = suma.importe.add(item.importe);
+      porProducto.set(item.productoId, suma);
+    }
+  }
+  return [...porProducto.values()].sort(
+    (a, b) => b.cantidad - a.cantidad || a.nombre.localeCompare(b.nombre, 'es'),
+  );
+}
+
 export function totalesDelTurno(pedidos: PedidoDelTurno[]): TotalesDelTurno {
   const totales: TotalesDelTurno = {
     pedidos: pedidos.length,
