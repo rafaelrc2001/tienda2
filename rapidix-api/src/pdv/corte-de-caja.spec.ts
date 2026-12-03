@@ -1,5 +1,10 @@
 import { EstadoPago, EstadoPedido, MetodoEntrega, MetodoPago, Prisma } from '@prisma/client';
-import { PedidoDelTurno, productosEntregados, totalesDelTurno } from './corte-de-caja';
+import {
+  PedidoDelTurno,
+  productosEntregados,
+  productosVendidos,
+  totalesDelTurno,
+} from './corte-de-caja';
 
 const Decimal = Prisma.Decimal;
 
@@ -42,6 +47,59 @@ describe('productosEntregados', () => {
       { ...pedido({ estadoPago: EstadoPago.CREDITO }), items: [linea('d', 1, 5)] },
     ]);
     expect(productos.map((p) => p.productoId)).toEqual(['d']);
+  });
+});
+
+describe('productosVendidos', () => {
+  const linea = (productoId: string, cantidad: number) => ({
+    productoId,
+    nombre: `Producto ${productoId}`,
+    unidad: 'Pz',
+    cantidad,
+    importe: cantidad * 10,
+  });
+
+  it('suma por producto y ordena del mas vendido al menos vendido', () => {
+    const productos = productosVendidos([
+      { ...pedido(), items: [linea('a', 2), linea('b', 1)] },
+      { ...pedido(), items: [linea('b', 4), linea('c', 3)] },
+    ]);
+    expect(productos.map((p) => [p.productoId, p.cantidad])).toEqual([
+      ['b', 5],
+      ['c', 3],
+      ['a', 2],
+    ]);
+    expect(productos[0].importe.toNumber()).toBe(50);
+  });
+
+  it('en un empate de piezas ordena por nombre', () => {
+    const productos = productosVendidos([{ ...pedido(), items: [linea('z', 2), linea('m', 2)] }]);
+    expect(productos.map((p) => p.productoId)).toEqual(['m', 'z']);
+  });
+
+  it('un pedido editado cuenta con la cantidad editada, no con la original', () => {
+    // Corregir en el PDV cancela el original y crea otro en el mismo turno.
+    const productos = productosVendidos([
+      { ...pedido({ estadoPago: EstadoPago.CANCELADO }), items: [linea('a', 10), linea('b', 1)] },
+      { ...pedido(), items: [linea('a', 3)] },
+    ]);
+    expect(productos.map((p) => [p.productoId, p.cantidad])).toEqual([['a', 3]]);
+  });
+
+  it('deja fuera los cancelados y cuenta lo vendido aunque no se haya entregado en mostrador', () => {
+    const productos = productosVendidos([
+      { ...pedido({ estadoPago: EstadoPago.CANCELADO }), items: [linea('cancelado', 9)] },
+      {
+        ...pedido({ metodoEntrega: MetodoEntrega.DOMICILIO, estado: EstadoPedido.CONFIRMADO }),
+        items: [linea('domicilio', 1)],
+      },
+      { ...pedido({ estadoPago: EstadoPago.CREDITO }), items: [linea('credito', 2)] },
+    ]);
+    expect(productos.map((p) => p.productoId)).toEqual(['credito', 'domicilio']);
+  });
+
+  it('un turno sin pedidos no vendio nada', () => {
+    expect(productosVendidos([])).toEqual([]);
   });
 });
 

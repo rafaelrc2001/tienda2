@@ -145,7 +145,8 @@ watch([ventana, filaPestanas], () => void nextTick(mostrarPestanaActiva))
 function abrir(id: Ventana): void {
   vuelta.value++
   void contarPendientes()
-  if (id !== ventana.value && tienda.value) {
+  // Con un turno abierto en detalle, tocar su pestaña también regresa a la lista.
+  if ((id !== ventana.value || route.query.turno) && tienda.value) {
     void router.replace({
       query: { tienda: tienda.value.id, ...(id !== 'pdv' && { ventana: id }) },
     })

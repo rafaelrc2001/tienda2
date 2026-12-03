@@ -2121,6 +2121,12 @@ export type TurnoPdvConPedidos = TurnoPdv & {
   /** Lo que salió de la tienda, sumado por producto. */
   productosEntregados: ProductoEntregado[]
   /**
+   * Lo que el turno vendió, del más vendido al menos. Cuenta todo pedido vivo
+   * (para llevar, a domicilio o a crédito) y ningún cancelado: un pedido
+   * editado cuenta con su cantidad nueva.
+   */
+  productosVendidos: ProductoEntregado[]
+  /**
    * Los ids de los pedidos que todavía se pueden corregir. Vacío en un turno
    * cortado. Lo decide la API: el botón «Editar» no lleva copia de la regla.
    */
