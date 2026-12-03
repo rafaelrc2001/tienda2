@@ -3,19 +3,15 @@
  * Los pedidos de un turno del punto de venta, para saber de dónde viene cada
  * cifra del corte. Solo lectura.
  *
- * Finanzas la usa completa y se desplaza de lado en el teléfono. El detalle
- * del turno en el PDV la pide `compacta`: sin Estatus —un turno cortado no
- * tiene pedidos a medias— y con los espacios justos para caber entera en el
- * teléfono, sin scroll de lado. Ahí la fecha y el estado del pago bajan a un
- * segundo renglón en vez de ensanchar la columna.
+ * No lleva Estatus: en un turno cortado todos los pedidos dicen lo mismo
+ * («Entregado»), así que la columna solo quitaba ancho.
+ *
+ * Finanzas la usa con su ancho y se desplaza de lado en el teléfono. El
+ * detalle del turno en el PDV la pide `compacta`: con los espacios justos para
+ * caber entera en el teléfono, sin scroll de lado. Ahí la fecha y el estado del
+ * pago bajan a un segundo renglón en vez de ensanchar la columna.
  */
-import {
-  dinero,
-  fechaNumerica,
-  nombreEstadoPago,
-  nombreEstadoPedido,
-  nombreMetodoPago,
-} from '@/utils/formato'
+import { dinero, fechaNumerica, nombreEstadoPago, nombreMetodoPago } from '@/utils/formato'
 import type { Pedido } from '@/api/tipos'
 
 defineProps<{ pedidos: Pedido[]; compacta?: boolean }>()
@@ -29,7 +25,6 @@ defineProps<{ pedidos: Pedido[]; compacta?: boolean }>()
         <th>Fecha</th>
         <th>Cliente</th>
         <th>Pago</th>
-        <th v-if="!compacta">Estatus</th>
         <th class="num">Total</th>
       </tr>
     </thead>
@@ -42,7 +37,6 @@ defineProps<{ pedidos: Pedido[]; compacta?: boolean }>()
           {{ nombreMetodoPago(pedido.pago.metodo) }}<template v-if="!compacta"> · </template>
           <span :class="{ sub: compacta }">{{ nombreEstadoPago(pedido.pago.estado) }}</span>
         </td>
-        <td v-if="!compacta">{{ nombreEstadoPedido(pedido.estado, pedido.pago.estado) }}</td>
         <td class="num">{{ dinero(pedido.total) }}</td>
       </tr>
     </tbody>
@@ -50,8 +44,9 @@ defineProps<{ pedidos: Pedido[]; compacta?: boolean }>()
 </template>
 
 <style scoped>
+/* Sin Estatus le basta menos ancho antes de deslizarse. */
 .tabla-lineas.pedidos {
-  min-width: 560px;
+  min-width: 480px;
 }
 
 .tabla-lineas .fecha {
