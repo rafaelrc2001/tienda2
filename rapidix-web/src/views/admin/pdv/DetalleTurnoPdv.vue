@@ -60,105 +60,112 @@ function abierta(seccion: SeccionDelTurno): boolean {
     <template v-else-if="turno">
       <EncabezadoTurno :turno="turno" />
 
-      <section class="tarjeta">
-        <h4>
-          <button
-            type="button"
-            class="titulo-plegable"
-            :aria-expanded="abierta('pedidos')"
-            @click="alternarSeccion('pedidos')"
-          >
-            <span class="chevron" :class="{ abierto: abierta('pedidos') }">
-              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-                <path
-                  d="M4 6l4 4 4-4"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                />
-              </svg>
-            </span>
-            Pedidos del turno ({{ turno.pedidos.length }})
-          </button>
-        </h4>
-        <template v-if="abierta('pedidos')">
-          <TablaPedidosDelTurno v-if="turno.pedidos.length > 0" :pedidos="turno.pedidos" compacta />
-          <p v-else class="empty-block">Este turno no tuvo pedidos.</p>
-        </template>
-      </section>
+      <!-- Las tres secciones en una sola tarjeta, separadas por una línea. -->
+      <div class="tarjeta">
+        <section class="seccion">
+          <h4>
+            <button
+              type="button"
+              class="titulo-plegable"
+              :aria-expanded="abierta('pedidos')"
+              @click="alternarSeccion('pedidos')"
+            >
+              <span class="chevron" :class="{ abierto: abierta('pedidos') }">
+                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                  <path
+                    d="M4 6l4 4 4-4"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+              </span>
+              Pedidos del turno ({{ turno.pedidos.length }})
+            </button>
+          </h4>
+          <template v-if="abierta('pedidos')">
+            <TablaPedidosDelTurno
+              v-if="turno.pedidos.length > 0"
+              :pedidos="turno.pedidos"
+              compacta
+            />
+            <p v-else class="empty-block">Este turno no tuvo pedidos.</p>
+          </template>
+        </section>
 
-      <section class="tarjeta">
-        <h4>
-          <button
-            type="button"
-            class="titulo-plegable"
-            :aria-expanded="abierta('productos')"
-            @click="alternarSeccion('productos')"
-          >
-            <span class="chevron" :class="{ abierto: abierta('productos') }">
-              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-                <path
-                  d="M4 6l4 4 4-4"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                />
-              </svg>
-            </span>
-            Productos vendidos
-          </button>
-        </h4>
-        <!-- Del más vendido al menos vendido: el orden lo da la API. -->
-        <template v-if="abierta('productos')">
-          <table v-if="turno.productosVendidos.length > 0" class="tabla-lineas">
-            <thead>
-              <tr>
-                <th>Producto</th>
-                <th class="num">Piezas</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="producto in turno.productosVendidos" :key="producto.productoId">
-                <td>{{ producto.nombre }}</td>
-                <td class="num fuerte">
-                  {{ producto.cantidad }} <span class="unidad">{{ producto.unidad }}</span>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-          <p v-else class="empty-block">En este turno no se vendió ningún producto.</p>
-        </template>
-      </section>
+        <section class="seccion">
+          <h4>
+            <button
+              type="button"
+              class="titulo-plegable"
+              :aria-expanded="abierta('productos')"
+              @click="alternarSeccion('productos')"
+            >
+              <span class="chevron" :class="{ abierto: abierta('productos') }">
+                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                  <path
+                    d="M4 6l4 4 4-4"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+              </span>
+              Productos vendidos
+            </button>
+          </h4>
+          <!-- Del más vendido al menos vendido: el orden lo da la API. -->
+          <template v-if="abierta('productos')">
+            <table v-if="turno.productosVendidos.length > 0" class="tabla-lineas">
+              <thead>
+                <tr>
+                  <th>Producto</th>
+                  <th class="num">Piezas</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="producto in turno.productosVendidos" :key="producto.productoId">
+                  <td>{{ producto.nombre }}</td>
+                  <td class="num fuerte">
+                    {{ producto.cantidad }} <span class="unidad">{{ producto.unidad }}</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+            <p v-else class="empty-block">En este turno no se vendió ningún producto.</p>
+          </template>
+        </section>
 
-      <section class="tarjeta">
-        <h4>
-          <button
-            type="button"
-            class="titulo-plegable"
-            :aria-expanded="abierta('ingresos')"
-            @click="alternarSeccion('ingresos')"
-          >
-            <span class="chevron" :class="{ abierto: abierta('ingresos') }">
-              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-                <path
-                  d="M4 6l4 4 4-4"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                />
-              </svg>
-            </span>
-            Ingresos del turno
-          </button>
-        </h4>
-        <IngresosDelTurno v-if="abierta('ingresos')" :turno="turno" :con-titulo="false" />
-      </section>
+        <section class="seccion">
+          <h4>
+            <button
+              type="button"
+              class="titulo-plegable"
+              :aria-expanded="abierta('ingresos')"
+              @click="alternarSeccion('ingresos')"
+            >
+              <span class="chevron" :class="{ abierto: abierta('ingresos') }">
+                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                  <path
+                    d="M4 6l4 4 4-4"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+              </span>
+              Ingresos del turno
+            </button>
+          </h4>
+          <IngresosDelTurno v-if="abierta('ingresos')" :turno="turno" :con-titulo="false" />
+        </section>
+      </div>
     </template>
   </div>
 </template>
@@ -181,10 +188,19 @@ function abierta(seccion: SeccionDelTurno): boolean {
   background: var(--white);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow);
-  padding: 10px 12px;
+  padding: 0 12px;
 }
 
-.tarjeta h4 {
+.seccion {
+  padding: 10px 0;
+}
+
+/* Línea divisoria sutil entre secciones, no cajas separadas. */
+.seccion + .seccion {
+  border-top: 1px solid var(--line);
+}
+
+.seccion h4 {
   margin: 0;
   font-family: var(--font-heading);
   font-weight: 800;
@@ -197,7 +213,7 @@ function abierta(seccion: SeccionDelTurno): boolean {
   width: 100%;
 }
 
-.tarjeta h4 + * {
+.seccion h4 + * {
   margin-top: 8px;
 }
 
