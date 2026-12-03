@@ -44,6 +44,8 @@ const error = ref('')
 /** La transferencia que se está aceptando: apaga su botón contra la doble pulsación. */
 const aceptando = ref('')
 const busqueda = ref('')
+/** Nace cerrada: lo primero que se ve es el inventario; la cuenta avisa si hay pendientes. */
+const verPorAceptar = ref(false)
 
 /** Se queda al recargar tras aceptar una transferencia: quien ordena suele querer verlo así. */
 const orden = ref<OrdenInventarioTienda | null>(null)
@@ -172,50 +174,6 @@ async function aceptar(transferencia: Transferencia): Promise<void> {
     <SkeletonList v-if="cargando" :cantidad="3" />
 
     <template v-else>
-      <h4>Transferencias por aceptar</h4>
-      <!-- Una caja por transferencia: arriba quién y cuándo con su botón, y
-           abajo un renglón por producto. En una sola fila los productos se
-           amontonaban en una celda y no se distinguía uno de otro. -->
-      <template v-if="pendientes.length > 0">
-        <div v-for="t in pendientes" :key="t.id" class="tabla-envoltorio transferencia">
-          <div class="encabezado">
-            <div>
-              <span class="folio">{{ t.folio }}</span>
-              <span class="sub">
-                {{ fechaHora(t.creadoEn) }} · Desde {{ t.origen?.nombre ?? 'Bodega' }} · Envía
-                {{ t.empleado }}
-              </span>
-              <span v-if="t.observaciones" class="sub">{{ t.observaciones }}</span>
-            </div>
-            <button
-              type="button"
-              class="btn-primary aceptar"
-              :disabled="aceptando !== ''"
-              @click="aceptar(t)"
-            >
-              {{ aceptando === t.id ? 'Aceptando…' : 'Aceptar' }}
-            </button>
-          </div>
-          <table class="tabla">
-            <thead>
-              <tr>
-                <th>Producto</th>
-                <th class="num">Cantidad</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="l in t.lineas" :key="l.productoId">
-                <td>{{ l.producto }}</td>
-                <td class="num">{{ l.cantidad }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </template>
-      <p v-else class="empty-block">No hay transferencias por aceptar.</p>
-
-      <TransferirDesdeTienda :tienda="tienda" :existencias="existencias" @cambio="cargar(false)" />
-
       <h4>Inventario de la tienda</h4>
       <input
         v-if="existencias.length > 0"
@@ -303,6 +261,78 @@ async function aceptar(transferencia: Transferencia): Promise<void> {
             : 'Ningún producto coincide con la búsqueda.'
         }}
       </p>
+
+      <!-- Las transferencias van debajo del inventario y plegadas: es lo que
+           se consulta todo el día; lo que llega se avisa con la cuenta. -->
+      <h4>
+        <button
+          type="button"
+          class="titulo-plegable"
+          :aria-expanded="verPorAceptar"
+          @click="verPorAceptar = !verPorAceptar"
+        >
+          <span class="chevron" :class="{ abierto: verPorAceptar }">
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+              <path
+                d="M4 6l4 4 4-4"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </span>
+          Transferencias por aceptar
+          <span v-if="pendientes.length > 0" class="cuenta">
+            · {{ pendientes.length }} pendiente{{ pendientes.length === 1 ? '' : 's' }}
+          </span>
+        </button>
+      </h4>
+      <template v-if="verPorAceptar">
+        <!-- Una caja por transferencia: arriba quién y cuándo con su botón, y
+             abajo un renglón por producto. En una sola fila los productos se
+             amontonaban en una celda y no se distinguía uno de otro. -->
+        <template v-if="pendientes.length > 0">
+          <div v-for="t in pendientes" :key="t.id" class="tabla-envoltorio transferencia">
+            <div class="encabezado">
+              <div>
+                <span class="folio">{{ t.folio }}</span>
+                <span class="sub">
+                  {{ fechaHora(t.creadoEn) }} · Desde {{ t.origen?.nombre ?? 'Bodega' }} · Envía
+                  {{ t.empleado }}
+                </span>
+                <span v-if="t.observaciones" class="sub">{{ t.observaciones }}</span>
+              </div>
+              <button
+                type="button"
+                class="btn-primary aceptar"
+                :disabled="aceptando !== ''"
+                @click="aceptar(t)"
+              >
+                {{ aceptando === t.id ? 'Aceptando…' : 'Aceptar' }}
+              </button>
+            </div>
+            <table class="tabla">
+              <thead>
+                <tr>
+                  <th>Producto</th>
+                  <th class="num">Cantidad</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="l in t.lineas" :key="l.productoId">
+                  <td>{{ l.producto }}</td>
+                  <td class="num">{{ l.cantidad }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </template>
+        <p v-else class="empty-block">No hay transferencias por aceptar.</p>
+      </template>
+
+      <TransferirDesdeTienda :tienda="tienda" :existencias="existencias" @cambio="cargar(false)" />
     </template>
   </div>
 </template>

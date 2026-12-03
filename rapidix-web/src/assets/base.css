@@ -714,8 +714,9 @@ input:checked + .switch-danger-slider {
   white-space: nowrap;
 }
 
-/* Flecha junto al folio: abre el detalle. Abierto, apunta arriba para cerrarlo. */
-.tabla .chevron {
+/* Flecha junto al folio: abre el detalle. Abierto, apunta arriba para cerrarlo.
+   Fuera de la tabla abre y cierra una sección (`.titulo-plegable`). */
+.chevron {
   background: none;
   border: none;
   padding: 0;
@@ -727,9 +728,32 @@ input:checked + .switch-danger-slider {
   transition: transform 0.15s;
 }
 
-.tabla .chevron.abierto {
+.chevron.abierto {
   transform: rotate(180deg);
   color: var(--ink);
+}
+
+/* Título de sección que se abre y cierra: todo el renglón es el botón y la
+   flecha va primero, como en las tablas. La cuenta va en el mismo renglón,
+   chica y apagada. */
+.titulo-plegable {
+  display: inline-flex;
+  align-items: center;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.titulo-plegable .cuenta {
+  margin-left: 6px;
+  font-family: var(--font-body);
+  font-weight: 400;
+  font-size: 11px;
+  color: var(--muted);
 }
 
 .tabla.lineal .enlaces {

@@ -31,6 +31,8 @@ const BODEGA = 'BODEGA'
 const destinos = ref<Tienda[]>([])
 const enviadas = ref<Transferencia[]>([])
 const abierto = ref(false)
+/** La lista de enviadas nace cerrada, como «Por aceptar». */
+const verEnviadas = ref(false)
 
 const destino = ref(BODEGA)
 const empleado = ref('')
@@ -273,8 +275,29 @@ async function cancelar(transferencia: Transferencia): Promise<void> {
     </section>
 
     <template v-if="enviadas.length > 0">
-      <h4>Transferencias enviadas</h4>
-      <div class="tabla-envoltorio">
+      <h4>
+        <button
+          type="button"
+          class="titulo-plegable"
+          :aria-expanded="verEnviadas"
+          @click="verEnviadas = !verEnviadas"
+        >
+          <span class="chevron" :class="{ abierto: verEnviadas }">
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+              <path
+                d="M4 6l4 4 4-4"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </span>
+          Transferencias enviadas
+        </button>
+      </h4>
+      <div v-if="verEnviadas" class="tabla-envoltorio">
         <table class="tabla">
           <thead>
             <tr>
