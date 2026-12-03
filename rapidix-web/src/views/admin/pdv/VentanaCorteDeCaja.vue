@@ -28,13 +28,7 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ErrorApi, http } from '@/api/http'
 import { useUiStore } from '@/stores/ui'
-import {
-  dinero,
-  fechaHora,
-  fechaNumerica,
-  nombreEstadoPago,
-  nombreEstadoPedido,
-} from '@/utils/formato'
+import { dinero, fechaHora, fechaNumerica, nombreEstadoPago } from '@/utils/formato'
 import SkeletonList from '@/components/SkeletonList.vue'
 import ComprobanteWhatsApp from '@/components/ComprobanteWhatsApp.vue'
 import DetalleTurnoPdv from './DetalleTurnoPdv.vue'
@@ -483,7 +477,8 @@ async function cancelarAbono(turno: TurnoPdv): Promise<void> {
                   <th>Cliente</th>
                   <th>Pago</th>
                   <th class="num">Total</th>
-                  <th>Estatus</th>
+                  <!-- Sin Estatus: casi siempre decía «Entregado». Lo que falta por
+                       entregar ya se ve en su botón, y el cancelado, en el pago. -->
                   <th />
                 </tr>
               </thead>
@@ -520,11 +515,6 @@ async function cancelarAbono(turno: TurnoPdv): Promise<void> {
                       <span class="sub">{{ nombreEstadoPago(p.pago.estado) }}</span>
                     </td>
                     <td class="num">{{ dinero(p.total) }}</td>
-                    <td>
-                      <span class="mini-tag">{{
-                        nombreEstadoPedido(p.estado, p.pago.estado)
-                      }}</span>
-                    </td>
                     <td class="num">
                       <button
                         v-if="porEntregar(p)"
@@ -548,7 +538,7 @@ async function cancelarAbono(turno: TurnoPdv): Promise<void> {
                   </tr>
 
                   <tr v-if="detalleDe === p.id" class="fila-detalle">
-                    <td colspan="7">
+                    <td colspan="6">
                       <div class="detalle-pedido">
                         <table class="tabla-lineas">
                           <thead>
