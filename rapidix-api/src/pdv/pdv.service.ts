@@ -49,9 +49,11 @@ import {
 } from '../rutas/estado-del-corte';
 import { PedidoDto, PedidosService, UltimoPedidoDto } from '../pedidos/pedidos.service';
 import { TiendasService } from '../tiendas/tiendas.service';
+import { avisoDeFaltante, faltantesQueBloquean } from '../tiendas/venta-sin-inventario';
 import {
   PedidoDelTurno,
   productosEntregados,
+  salioDelMostrador,
   productosVendidos,
   totalesDelTurno,
 } from './corte-de-caja';
@@ -161,8 +163,13 @@ const WHERE_CORTES_DE_CAJA: Record<FiltroCortes, Prisma.TurnoPdvWhereInput> = {
 
 /** El catalogo de la Tienda con lo que esa tienda puede vender de cada producto. */
 export type CatalogoPdvDto = Omit<CatalogoRecomendadoDto, 'familias'> & {
+  /**
+   * La tienda vende sin inventario: `enTienda` deja de ser tope y lo que falte
+   * se queda debiendo. Lo que ella deshabilito sigue saliendo agotado.
+   */
+  ventaSinInventario: boolean;
   familias: (Omit<FamiliaRecomendadaDto, 'productos'> & {
-    /** `agotado` ya dice si la tienda no lo tiene; `enTienda` es el tope de piezas. */
+    /** `agotado` ya dice si la tienda no lo vende; `enTienda` es lo que tiene libre. */
     productos: (ProductoRecomendadoDto & { enTienda: number })[];
   })[];
 };
@@ -754,12 +761,22 @@ export class PdvService {
     reemplaza?: string,
   ): Promise<CatalogoPdvDto> {
     const { liberadas } = await this.loQueLibera(reemplaza, clienteId, usuario);
-    const [catalogo, disponibles] = await Promise.all([
+    const [catalogo, disponibles, tienda] = await Promise.all([
       this.recomendaciones.catalogoPara(clienteId),
       this.tiendas.disponibles(tiendaId, undefined, liberadas),
+      this.tiendas.exigir(tiendaId),
     ]);
+    const sinInventario = tienda.permitirVentaSinInventario;
+    // Vendiendo sin inventario solo sale agotado lo que la tienda deshabilito.
+    const deshabilitados = sinInventario
+      ? await this.tiendas.deshabilitados(
+          tiendaId,
+          catalogo.familias.flatMap((f) => f.productos.map((p) => p.id)),
+        )
+      : new Set<string>();
     return {
       ...catalogo,
+      ventaSinInventario: sinInventario,
       // Se reordena despues de cambiar `agotado`: el orden de `catalogoPara`
       // mandaba al final lo agotado en bodega, y con eso lo ultimo que el
       // cliente compro aqui caia al fondo de su fila aunque la tienda lo tenga.
@@ -768,7 +785,8 @@ export class PdvService {
         productos: familia.productos
           .map((producto) => {
             const enTienda = disponibles.get(producto.id) ?? 0;
-            return { ...producto, enTienda, agotado: enTienda <= 0 };
+            const agotado = sinInventario ? deshabilitados.has(producto.id) : enTienda <= 0;
+            return { ...producto, enTienda, agotado };
           })
           .sort(RecomendacionesService.compararProductos),
       })),
@@ -803,7 +821,8 @@ export class PdvService {
     // Lo que no hay en la tienda apaga «Confirmar pedido» con el motivo a la
     // vista, en vez de dejar que el cajero choque con el 409 al confirmar. Lo
     // que la tienda deshabilito ya viene marcado agotado y con su aviso: no se
-    // repite aqui.
+    // repite aqui. Si la tienda vende sin inventario, lo que falta no apaga
+    // nada: se avisa cuanto se quedaria debiendo.
     const agotados = new Set(previa.items.filter((i) => i.agotado).map((i) => i.productoId));
     const faltantes = await this.tiendas.faltantes(
       turno.tiendaId,
@@ -811,11 +830,48 @@ export class PdvService {
       libera.liberadas,
     );
     if (faltantes.length === 0) return previa;
+    const tienda = await this.tiendas.exigir(turno.tiendaId);
+    const bloquean = faltantesQueBloquean(faltantes, {
+      permitida: tienda.permitirVentaSinInventario,
+      metodoEntrega,
+    });
+    const seDeben = faltantes.filter((f) => !bloquean.includes(f));
     return {
       ...previa,
-      puedePedir: false,
-      avisos: [...previa.avisos, ...faltantes.map((f) => TiendasService.mensajeDeFaltante(f))],
+      puedePedir: previa.puedePedir && bloquean.length === 0,
+      avisos: [
+        ...previa.avisos,
+        ...bloquean.map((f) => TiendasService.mensajeDeFaltante(f)),
+        ...seDeben.map((f) => avisoDeFaltante(f)),
+      ],
     };
+  }
+
+  /**
+   * Lo que la tienda no alcanza a surtir: 409 `SIN_EXISTENCIA_EN_TIENDA` con
+   * lo que bloquea (`faltantesQueBloquean`). Devuelve si se vende sin
+   * inventario, que el checkout recuerda en el pedido.
+   */
+  private async revisarFaltantes(
+    tiendaId: string,
+    items: { productoId: string; cantidad: number }[],
+    metodoEntrega: MetodoEntrega,
+    liberadas: { productoId: string; cantidad: number }[] = [],
+  ): Promise<{ sinInventario: boolean }> {
+    const faltantes = await this.tiendas.faltantes(tiendaId, items, liberadas);
+    if (faltantes.length === 0) return { sinInventario: false };
+    const tienda = await this.tiendas.exigir(tiendaId);
+    const bloquean = faltantesQueBloquean(faltantes, {
+      permitida: tienda.permitirVentaSinInventario,
+      metodoEntrega,
+    });
+    if (bloquean.length > 0) {
+      throw PdvService.conflicto(
+        'SIN_EXISTENCIA_EN_TIENDA',
+        bloquean.map((f) => TiendasService.mensajeDeFaltante(f)).join(' '),
+      );
+    }
+    return { sinInventario: true };
   }
 
   /**
@@ -831,6 +887,10 @@ export class PdvService {
    * vende desde su tienda. Y se cobra de contado: nace PAGADO, salvo al
    * cliente con credito que no paga en caja, que nace a credito y se le cobra
    * desde CXC.
+   *
+   * Con "Permitir vender sin inventario" la tienda vende para llevar aunque no
+   * tenga todo, si el pedido queda pagado: lo que falte se le debe al cliente
+   * desde que se entrega (`darPorEntregado`).
    */
   async crearPedido(
     turnoId: string,
@@ -840,13 +900,7 @@ export class PdvService {
     const turno = await this.exigirAbierto(turnoId, usuario);
     const metodoEntrega = dto.metodoEntrega ?? MetodoEntrega.TIENDA;
 
-    const faltantes = await this.tiendas.faltantes(turno.tiendaId, dto.items);
-    if (faltantes.length > 0) {
-      throw PdvService.conflicto(
-        'SIN_EXISTENCIA_EN_TIENDA',
-        faltantes.map((f) => TiendasService.mensajeDeFaltante(f)).join(' '),
-      );
-    }
+    const { sinInventario } = await this.revisarFaltantes(turno.tiendaId, dto.items, metodoEntrega);
 
     return this.pedidos.crear(
       dto.clienteId,
@@ -861,7 +915,7 @@ export class PdvService {
             ? await this.direccionDelPerfil(dto.clienteId)
             : undefined,
       },
-      { turnoId, tiendaId: turno.tiendaId, cajero: actorDe(usuario) },
+      { turnoId, tiendaId: turno.tiendaId, cajero: actorDe(usuario), sinInventario },
     );
   }
 
@@ -877,6 +931,8 @@ export class PdvService {
    *
    * Con `controlInventario` encendido no se entrega lo que la tienda no tiene
    * (409 `SIN_EXISTENCIA_EN_TIENDA`); apagado, el saldo baja hasta donde haya.
+   * Lo vendido sin inventario sale entero aunque no haya, y queda
+   * PENDIENTE_ENTREGA si algo se quedo debiendo.
    */
   async entregar(pedidoId: string, usuario: UsuarioAutenticado): Promise<PedidoDto> {
     const controlInventario = (await this.configuracion.obtener()).controlInventario;
@@ -892,6 +948,7 @@ export class PdvService {
           estadoPago: true,
           metodoEntrega: true,
           cxcDesde: true,
+          vendidoSinInventario: true,
           turno: true,
           items: { select: { productoId: true, cantidad: true } },
         },
@@ -911,7 +968,7 @@ export class PdvService {
           'Los pedidos a domicilio los entrega Rutas, no el mostrador.',
         );
       }
-      if (pedido.estado === EstadoPedido.ENTREGADO) {
+      if (salioDelMostrador(pedido.estado)) {
         throw PdvService.conflicto('YA_ENTREGADO', `El pedido ${pedido.folio} ya se entregó.`);
       }
       if (pedido.estadoPago === EstadoPago.CANCELADO) {
@@ -938,6 +995,11 @@ export class PdvService {
    * revisados: la mercancia sale de la tienda, el pedido salta a ENTREGADO y
    * queda cobrado, o en CXC si es a credito. Lo comparten la entrega y la
    * correccion de un pedido que ya se habia entregado.
+   *
+   * Vendido sin inventario sale entero del saldo aunque quede negativo; lo que
+   * no habia en el anaquel se anota en `pedido_pendientes` y el pedido queda
+   * PENDIENTE_ENTREGA en vez de ENTREGADO. Para la caja da lo mismo: se cobro
+   * entero (`salioDelMostrador`).
    */
   private async darPorEntregado(
     tx: Prisma.TransactionClient,
@@ -946,20 +1008,50 @@ export class PdvService {
       estado: EstadoPedido;
       estadoPago: EstadoPago;
       cxcDesde: Date | null;
+      vendidoSinInventario: boolean;
       items: { productoId: string; cantidad: number }[];
     },
     tiendaId: string,
     quien: ReturnType<typeof actorDe>,
     { controlInventario, nota }: { controlInventario: boolean; nota: string },
   ): Promise<void> {
-    await this.tiendas.salir(tx, tiendaId, pedido.items, controlInventario);
+    let seDeben = 0;
+    if (pedido.vendidoSinInventario) {
+      const pendientes = await this.tiendas.salirSinTope(tx, tiendaId, pedido.items);
+      if (pendientes.length > 0) {
+        const lineas = await tx.pedidoItem.findMany({
+          where: { pedidoId },
+          select: { productoId: true, nombre: true, unidad: true },
+        });
+        const porProducto = new Map(lineas.map((l) => [l.productoId, l]));
+        await tx.pedidoPendiente.createMany({
+          data: pendientes.map((p) => ({
+            pedidoId,
+            productoId: p.productoId,
+            nombre: porProducto.get(p.productoId)?.nombre ?? '',
+            unidad: porProducto.get(p.productoId)?.unidad ?? '',
+            cantidad: p.cantidad,
+            registradoPorId: quien.actorId,
+            registradoPorNombre: quien.actorNombre,
+          })),
+        });
+        seDeben = pendientes.reduce((suma, p) => suma + p.cantidad, 0);
+      }
+    } else {
+      await this.tiendas.salir(tx, tiendaId, pedido.items, controlInventario);
+    }
 
     await FlujoPedidosService.aplicar(
       tx,
       pedidoId,
-      { de: pedido.estado, a: EstadoPedido.ENTREGADO, seccion: 'pdv', exigeLiberado: true },
+      {
+        de: pedido.estado,
+        a: seDeben > 0 ? EstadoPedido.PENDIENTE_ENTREGA : EstadoPedido.ENTREGADO,
+        seccion: 'pdv',
+        exigeLiberado: true,
+      },
       quien,
-      nota,
+      seDeben > 0 ? `${nota}. Se le quedan debiendo ${seDeben} pieza(s).` : nota,
     );
 
     if (pedido.estadoPago === EstadoPago.CREDITO) {
@@ -969,6 +1061,105 @@ export class PdvService {
     } else {
       await this.finanzas.marcarPagado(tx, pedidoId, quien, 'Cobrado en el punto de venta');
     }
+  }
+
+  // ----------------------------------------------------------------
+  // Lo que se debe de ventas sin inventario
+  // ----------------------------------------------------------------
+
+  /**
+   * Los pedidos del mostrador de esa tienda a los que se les debe algo, del
+   * mas viejo al mas nuevo: el cliente regresa por lo suyo cualquier dia, asi
+   * que no se limita al turno abierto.
+   */
+  async pendientesDeEntrega(tiendaId: string, usuario: UsuarioAutenticado): Promise<PedidoDto[]> {
+    await this.tiendas.exigirPropia(usuario, tiendaId);
+    return this.pedidos.buscar(
+      {
+        turno: { tiendaId },
+        estado: EstadoPedido.PENDIENTE_ENTREGA,
+        estadoPago: { not: EstadoPago.CANCELADO },
+      },
+      { creadoEn: 'asc' },
+      LIMITE_PEDIDOS,
+    );
+  }
+
+  /**
+   * "Entregar pendiente": la tienda le da al cliente todo lo que le debia y el
+   * pedido pasa a ENTREGADO (y con eso ya se puede facturar).
+   *
+   * No vuelve a descontar inventario: esas piezas salieron del saldo al
+   * venderse. Solo se revisa que ya esten en el anaquel (`exigirParaPendientes`,
+   * con `controlInventario`). Queda anotado quien y cuando, en cada producto y
+   * en la bitacora.
+   *
+   * Lo entrega quien trabaja en esa tienda, haya o no turno abierto: no mueve
+   * dinero, y el cliente regresa cuando llega la mercancia.
+   */
+  async entregarPendientes(pedidoId: string, usuario: UsuarioAutenticado): Promise<PedidoDto> {
+    const controlInventario = (await this.configuracion.obtener()).controlInventario;
+    const quien = actorDe(usuario);
+
+    await this.prisma.$transaction(async (tx) => {
+      await FlujoPedidosService.bloquearFila(tx, pedidoId);
+      const pedido = await tx.pedido.findUniqueOrThrow({
+        where: { id: pedidoId },
+        select: {
+          folio: true,
+          estado: true,
+          estadoPago: true,
+          turno: { select: { tiendaId: true } },
+          pendientes: {
+            where: { entregadoEn: null },
+            select: { productoId: true, nombre: true, unidad: true, cantidad: true },
+          },
+        },
+      });
+      if (!pedido.turno) {
+        throw PdvService.conflicto(
+          'NO_ES_DEL_PDV',
+          `El pedido ${pedido.folio} no se capturó en el punto de venta.`,
+        );
+      }
+      await this.tiendas.exigirPropia(usuario, pedido.turno.tiendaId);
+      if (pedido.estadoPago === EstadoPago.CANCELADO) {
+        throw PdvService.conflicto('PEDIDO_CANCELADO', 'El pedido está cancelado.');
+      }
+      if (pedido.estado !== EstadoPedido.PENDIENTE_ENTREGA || pedido.pendientes.length === 0) {
+        throw PdvService.conflicto(
+          'SIN_PENDIENTES',
+          `El pedido ${pedido.folio} no tiene nada pendiente de entrega.`,
+        );
+      }
+
+      await this.tiendas.exigirParaPendientes(
+        tx,
+        pedido.turno.tiendaId,
+        pedido.pendientes,
+        controlInventario,
+      );
+
+      await tx.pedidoPendiente.updateMany({
+        where: { pedidoId, entregadoEn: null },
+        data: { entregadoEn: new Date(), entregadoPorNombre: quien.actorNombre },
+      });
+      await FlujoPedidosService.aplicar(
+        tx,
+        pedidoId,
+        {
+          de: EstadoPedido.PENDIENTE_ENTREGA,
+          a: EstadoPedido.ENTREGADO,
+          seccion: 'pdv',
+          exigeLiberado: false,
+        },
+        quien,
+        'Se entregó lo pendiente: ' +
+          pedido.pendientes.map((p) => `${p.cantidad} ${p.unidad} de ${p.nombre}`).join(', '),
+      );
+    });
+
+    return this.pedidos.detalle(pedidoId);
   }
 
   // ----------------------------------------------------------------
@@ -996,7 +1187,7 @@ export class PdvService {
       pedido: {
         id: pedido.id,
         folio: pedido.folio,
-        entregado: pedido.estado === EstadoPedido.ENTREGADO,
+        entregado: salioDelMostrador(pedido.estado),
       },
       cliente: PdvService.aCliente(cliente, false, saldo.toNumber(), cliente.credito),
       items: pedido.items.map((i) => ({ productoId: i.productoId, cantidad: i.cantidad })),
@@ -1031,17 +1222,12 @@ export class PdvService {
 
     // Antes de abrir la transaccion, para responder con el motivo claro.
     const previo = await PdvService.exigirCorregible(this.prisma, pedidoId, usuario);
-    const faltantes = await this.tiendas.faltantes(
+    const { sinInventario } = await this.revisarFaltantes(
       previo.turno.tiendaId,
       dto.items,
+      metodoEntrega,
       PdvService.liberadas(previo),
     );
-    if (faltantes.length > 0) {
-      throw PdvService.conflicto(
-        'SIN_EXISTENCIA_EN_TIENDA',
-        faltantes.map((f) => TiendasService.mensajeDeFaltante(f)).join(' '),
-      );
-    }
     const direccion =
       metodoEntrega === MetodoEntrega.DOMICILIO
         ? await this.direccionDelPerfil(dto.clienteId)
@@ -1053,11 +1239,12 @@ export class PdvService {
         await FlujoPedidosService.bloquearFila(tx, pedidoId);
         // Releido con todo bloqueado: entre medias pudo entregarse o facturarse.
         const anterior = await PdvService.exigirCorregible(tx, pedidoId, usuario);
-        const yaEntregado = anterior.estado === EstadoPedido.ENTREGADO;
+        const yaEntregado = salioDelMostrador(anterior.estado);
 
         // Lo que el cliente se llevo regresa al anaquel; lo no entregado solo
         // deja de estar prometido al cancelarse. A domicilio salio de bodega,
-        // y eso lo devuelve la cancelacion.
+        // y eso lo devuelve la cancelacion. Lo que se debia tambien regresa
+        // entero: salio entero del saldo al entregarse.
         if (yaEntregado && anterior.metodoEntrega === MetodoEntrega.TIENDA) {
           await this.tiendas.entrar(tx, anterior.turno.tiendaId, anterior.items);
         }
@@ -1084,6 +1271,7 @@ export class PdvService {
             tiendaId: previo.turno.tiendaId,
             cajero: quien,
             nota: `Corrige el pedido ${anterior.folio}.`,
+            sinInventario,
           },
           tx,
         );
@@ -1108,6 +1296,7 @@ export class PdvService {
               estado: true,
               estadoPago: true,
               cxcDesde: true,
+              vendidoSinInventario: true,
               items: { select: { productoId: true, cantidad: true } },
             },
           });
@@ -1160,10 +1349,7 @@ export class PdvService {
       // Releido con todo bloqueado: entre medias pudo entregarse o facturarse.
       const pedido = await PdvService.exigirCorregible(tx, pedidoId, usuario);
 
-      if (
-        pedido.estado === EstadoPedido.ENTREGADO &&
-        pedido.metodoEntrega === MetodoEntrega.TIENDA
-      ) {
+      if (salioDelMostrador(pedido.estado) && pedido.metodoEntrega === MetodoEntrega.TIENDA) {
         await this.tiendas.entrar(tx, pedido.turno.tiendaId, pedido.items);
       }
       await this.finanzas.cancelarEnTransaccion(

@@ -334,7 +334,7 @@ export class FacturacionPdvService {
   private static aPorFacturar(
     pedido: Pick<
       PedidoFacturable,
-      'id' | 'folio' | 'creadoEn' | 'total' | 'pagadoConBilletera' | 'estadoPago'
+      'id' | 'folio' | 'creadoEn' | 'total' | 'pagadoConBilletera' | 'estadoPago' | 'estado'
     > & { items: Prisma.PedidoItemGetPayload<{ select: typeof SELECT_RENGLON_IVA }>[] },
     cliente: Prisma.ClienteGetPayload<{ select: typeof SELECT_CLIENTE }>,
   ): PedidoPorFacturarDto {

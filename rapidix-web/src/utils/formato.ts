@@ -5,7 +5,7 @@
  * bailen de pantalla en pantalla. La app es solo en español de México.
  */
 
-import type { AbonoPedido, EstadoPago, EstadoPedido } from '@/api/tipos'
+import type { AbonoPedido, EstadoPago, EstadoPedido, PendienteDePedido } from '@/api/tipos'
 
 const MONEDA = new Intl.NumberFormat('es-MX', {
   style: 'currency',
@@ -149,6 +149,7 @@ const NOMBRES_ESTADO_PEDIDO: Record<EstadoPedido, string> = {
   RECOLECTADO: 'Recolectado',
   EN_RUTA: 'En ruta',
   ENTREGADO: 'Entregado',
+  PENDIENTE_ENTREGA: 'Pendiente de entrega',
 }
 
 /**
@@ -158,6 +159,19 @@ const NOMBRES_ESTADO_PEDIDO: Record<EstadoPedido, string> = {
 export function nombreEstadoPedido(estado: EstadoPedido, estadoPago?: EstadoPago): string {
   if (estadoPago === 'CANCELADO') return 'Cancelado'
   return NOMBRES_ESTADO_PEDIDO[estado] ?? estado
+}
+
+/**
+ * La mercancía ya salió del mostrador: entregado, o entregado en parte con lo
+ * demás debiéndose (vendido sin inventario). Para la caja es lo mismo.
+ */
+export function salioDelMostrador(estado: EstadoPedido): boolean {
+  return estado === 'ENTREGADO' || estado === 'PENDIENTE_ENTREGA'
+}
+
+/** Lo que la tienda le quedó debiendo, en una línea: «5 Pz de Agua 1L, 2 Kg de Azúcar». */
+export function textoPendientes(pendientes: PendienteDePedido[]): string {
+  return pendientes.map((p) => `${p.cantidad} ${p.unidad} de ${p.nombre}`).join(', ')
 }
 
 /** Días que faltan para una fecha. Negativo si ya pasó. */

@@ -28,7 +28,14 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ErrorApi, http } from '@/api/http'
 import { useUiStore } from '@/stores/ui'
-import { dinero, fechaHora, fechaNumerica, nombreEstadoPago } from '@/utils/formato'
+import {
+  dinero,
+  fechaHora,
+  fechaNumerica,
+  nombreEstadoPago,
+  salioDelMostrador,
+  textoPendientes,
+} from '@/utils/formato'
 import SkeletonList from '@/components/SkeletonList.vue'
 import ComprobanteWhatsApp from '@/components/ComprobanteWhatsApp.vue'
 import DetalleTurnoPdv from './DetalleTurnoPdv.vue'
@@ -196,7 +203,7 @@ async function hacerCorte(): Promise<void> {
 function porEntregar(pedido: Pedido): boolean {
   return (
     pedido.metodoEntrega === 'TIENDA' &&
-    pedido.estado !== 'ENTREGADO' &&
+    !salioDelMostrador(pedido.estado) &&
     pedido.pago.estado !== 'CANCELADO'
   )
 }
@@ -209,7 +216,7 @@ const comprobante = ref<Pedido | null>(null)
 
 /** Entregado y vivo: tiene comprobante que mandar. */
 function conComprobante(pedido: Pedido): boolean {
-  return pedido.estado === 'ENTREGADO' && pedido.pago.estado !== 'CANCELADO'
+  return salioDelMostrador(pedido.estado) && pedido.pago.estado !== 'CANCELADO'
 }
 
 /** Entregar desde la tabla: el pedido que se confirmó y se soltó de la caja. */
@@ -507,6 +514,10 @@ async function cancelarAbono(turno: TurnoPdv): Promise<void> {
                         </svg>
                       </button>
                       <span class="folio">{{ p.folio }}</span>
+                      <!-- Vendido sin inventario: lo que la tienda le quedó debiendo. -->
+                      <span v-if="p.pendientes.length > 0" class="sub debe">
+                        Se le debe: {{ textoPendientes(p.pendientes) }}
+                      </span>
                     </td>
                     <td class="fecha">{{ fechaNumerica(p.creadoEn) }}</td>
                     <td>{{ p.clienteNombre }}</td>
@@ -887,5 +898,10 @@ h4:not(:first-child) {
   font-size: 10.5px;
   color: var(--muted);
   margin-top: 2px;
+}
+
+.sub.debe {
+  color: var(--terracotta);
+  font-weight: 700;
 }
 </style>

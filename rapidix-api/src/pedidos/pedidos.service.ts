@@ -56,6 +56,12 @@ const INCLUIR_PEDIDO = {
   factura: {
     select: { estado: true, uuid: true, modo: true, timbradaEn: true, serie: true, folio: true },
   },
+  // Lo que se le debe al cliente de lo vendido sin inventario.
+  pendientes: {
+    where: { entregadoEn: null },
+    orderBy: { nombre: 'asc' },
+    select: { productoId: true, nombre: true, unidad: true, cantidad: true },
+  },
 } satisfies Prisma.PedidoInclude;
 
 /** El canal de lo que no paso por ninguna tienda. */
@@ -178,6 +184,16 @@ export interface PedidoDto {
     cantidad: number;
     importe: number;
   }[];
+  /**
+   * Se confirmo en el mostrador sin que la tienda tuviera todo ("Permitir
+   * vender sin inventario").
+   */
+  vendidoSinInventario: boolean;
+  /**
+   * Lo que la tienda le quedo debiendo al entregarlo: se cobro pero no habia.
+   * Vacio si no se debe nada; en un cancelado tampoco se debe.
+   */
+  pendientes: { productoId: string; nombre: string; unidad: string; cantidad: number }[];
   creadoEn: string;
 }
 
@@ -224,6 +240,12 @@ export interface VentaEnMostrador {
   cajero: ActorDeBitacora;
   /** Va en el primer renglon de su bitacora: p. ej. a que pedido corrige. */
   nota?: string;
+  /**
+   * La tienda no tiene todo y lo vende igual ("Permitir vender sin
+   * inventario"): solo si queda pagado (409 `SIN_EXISTENCIA_EN_TIENDA` a
+   * credito), y el pedido lo recuerda en `vendidoSinInventario`.
+   */
+  sinInventario?: boolean;
 }
 
 @Injectable()
@@ -425,6 +447,17 @@ export class PedidosService {
         : !aPagar.greaterThan(0) || deContado
           ? EstadoPago.PAGADO
           : EstadoPago.PAGO_PENDIENTE;
+      // Lo que se queda debiendo se cobra ahora: fiado y ademas debiendo
+      // mercancia no. A credito se bloquea como si la tienda no lo vendiera.
+      if (mostrador?.sinInventario && estadoPago !== EstadoPago.PAGADO) {
+        throw new ConflictException({
+          statusCode: 409,
+          code: 'SIN_EXISTENCIA_EN_TIENDA',
+          message:
+            'La tienda no tiene todo lo que se pide: sin inventario solo se vende si el ' +
+            'pedido queda pagado, no a crédito.',
+        });
+      }
       // Lo que se lleva en mostrador y lo que se recoge en una tienda elegida
       // sale del inventario de esa tienda, no de bodega.
       const saleDeLaTienda =
@@ -466,6 +499,7 @@ export class PedidosService {
           cashbackGenerado: desglose.cashbackBilletera,
           porcentajeCashback,
           estado: EstadoPedido.CONFIRMADO,
+          vendidoSinInventario: mostrador?.sinInventario === true,
           turnoId: mostrador?.turnoId ?? null,
           tiendaId: tiendaDeRecogida?.id ?? null,
           direccion: PedidosService.copiaDireccion(metodoEntrega, dto.direccion),
@@ -984,6 +1018,7 @@ export class PedidosService {
         serie: string | null;
         folio: string | null;
       } | null;
+      pendientes?: { productoId: string; nombre: string; unidad: string; cantidad: number }[];
     },
   ): PedidoDto {
     const timbrada = pedido.factura?.estado === EstadoFactura.TIMBRADA ? pedido.factura : null;
@@ -1066,6 +1101,16 @@ export class PedidosService {
           cantidad: i.cantidad,
           importe: importeDeLinea(i.precioUnitario, i.cantidad).toNumber(),
         })),
+      vendidoSinInventario: pedido.vendidoSinInventario,
+      pendientes:
+        pedido.estadoPago === EstadoPago.CANCELADO
+          ? []
+          : (pedido.pendientes ?? []).map((p) => ({
+              productoId: p.productoId,
+              nombre: p.nombre,
+              unidad: p.unidad,
+              cantidad: p.cantidad,
+            })),
       creadoEn: pedido.creadoEn.toISOString(),
     };
   }

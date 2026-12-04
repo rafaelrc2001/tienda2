@@ -56,6 +56,15 @@ export class GuardarTiendaDto {
   activa?: boolean;
 
   /**
+   * El mostrador puede confirmar aunque la tienda no tenga todo, si el pedido
+   * queda pagado: lo que falte se le debe al cliente. Sin mandar, se deja como
+   * estaba. Apagarlo no toca lo que ya se vendio asi.
+   */
+  @IsOptional()
+  @IsBoolean()
+  permitirVentaSinInventario?: boolean;
+
+  /**
    * RFC con el que factura por defecto: una de las cuentas de factura.com del
    * servidor (Configuracion -> Fiscal). Null = la principal. Si deja de estar
    * configurado, se factura con la principal.

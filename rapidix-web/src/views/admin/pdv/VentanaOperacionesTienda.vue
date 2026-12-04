@@ -10,7 +10,10 @@
  * antes cómo pagó (`CobroAlEntregar`), y el de crédito puede no pagar.
  *
  * Los pedidos capturados en el mostrador no pasan por aquí: esos no se
- * preparan, se entregan desde la caja o desde Corte de caja.
+ * preparan, se entregan desde la caja o desde Corte de caja. La excepción es
+ * lo vendido sin inventario: abajo van los pedidos a los que la tienda les
+ * quedó debiendo algo, de cualquier turno, con «Entregar pendiente» para
+ * cuando el cliente regresa. Entregarlo no vuelve a descontar inventario.
  */
 import { onMounted, ref, watch } from 'vue'
 import { ErrorApi, http } from '@/api/http'
@@ -22,13 +25,14 @@ import {
   nombreEstadoPago,
   nombreEstadoPedido,
   nombreMetodoPago,
+  textoPendientes,
 } from '@/utils/formato'
 import SkeletonList from '@/components/SkeletonList.vue'
 import BitacoraPedido from '@/components/BitacoraPedido.vue'
 import ComprobanteWhatsApp from '@/components/ComprobanteWhatsApp.vue'
 import CobroAlEntregar from './CobroAlEntregar.vue'
 import { PASOS, bloqueoDe, esPasoSiguiente, pasoDado } from '../operaciones/pasos'
-import type { EstadoPago, MetodoPago, PedidoEnPantalla, Tienda } from '@/api/tipos'
+import type { EstadoPago, MetodoPago, Pedido, PedidoEnPantalla, Tienda } from '@/api/tipos'
 
 const props = defineProps<{ tienda: Tienda; porPreparar: number }>()
 /** Un pedido avanzó: quien pinta el aviso de la pestaña vuelve a contarlos. */
@@ -46,6 +50,35 @@ const comprobante = ref<PedidoEnPantalla | null>(null)
 /** El pedido que se va a entregar con algo por cobrar: antes se dice cómo pagó. */
 const porCobrar = ref<PedidoEnPantalla | null>(null)
 
+/** Pedidos del mostrador vendidos sin inventario a los que aún se les debe algo. */
+const pendientes = ref<Pedido[]>([])
+const entregandoPendiente = ref<string | null>(null)
+
+/**
+ * El cliente regresó por lo que se le debía. No vuelve a descontar inventario;
+ * si la mercancía todavía no llega a la tienda, la API lo dice (409).
+ */
+async function entregarPendiente(pedido: Pedido): Promise<void> {
+  if (entregandoPendiente.value) return
+  if (
+    !confirm(
+      `¿Entregar a ${pedido.clienteNombre ?? 'el cliente'}: ${textoPendientes(pedido.pendientes)}?`,
+    )
+  ) {
+    return
+  }
+  entregandoPendiente.value = pedido.id
+  try {
+    await http.post<Pedido>(`/admin/pdv/pedidos/${pedido.id}/entregar-pendientes`)
+    ui.exito(`${pedido.folio} entregado completo`)
+  } catch (fallo) {
+    ui.errorDeApi(fallo)
+  } finally {
+    entregandoPendiente.value = null
+  }
+  await cargar(false)
+}
+
 /** Recargar mientras otra carga sigue en el aire deja respuestas viejas: gana la última. */
 let peticion = 0
 
@@ -53,11 +86,13 @@ async function cargar(conEsqueleto = true): Promise<void> {
   const numero = ++peticion
   if (conEsqueleto) cargando.value = true
   try {
-    const respuesta = await http.get<PedidoEnPantalla[]>(
-      `/admin/pdv/tiendas/${props.tienda.id}/operaciones`,
-    )
+    const [respuesta, deudas] = await Promise.all([
+      http.get<PedidoEnPantalla[]>(`/admin/pdv/tiendas/${props.tienda.id}/operaciones`),
+      http.get<Pedido[]>(`/admin/pdv/tiendas/${props.tienda.id}/pendientes-de-entrega`),
+    ])
     if (numero !== peticion) return
     pedidos.value = respuesta
+    pendientes.value = deudas
   } catch (fallo) {
     if (numero === peticion) ui.errorDeApi(fallo)
   } finally {
@@ -352,6 +387,44 @@ function iconoMetodo(metodo: string): string {
 
     <p v-else class="empty-block">No hay pedidos por recoger en esta tienda. 🎉</p>
 
+    <!-- Vendido sin inventario: lo que la tienda le quedó debiendo a cada cliente. -->
+    <template v-if="!cargando && pendientes.length > 0">
+      <h3 class="titulo-pendientes">Pendientes de entrega</h3>
+      <div class="tabla-envoltorio">
+        <table class="tabla lineal panel una-fija">
+          <thead>
+            <tr>
+              <th>Pedido</th>
+              <th>Cliente</th>
+              <th>Fecha</th>
+              <th>Se le debe</th>
+              <th>Acciones</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="pedido in pendientes" :key="pedido.id">
+              <td>
+                <span class="folio">{{ pedido.folio }}</span>
+              </td>
+              <td>{{ pedido.clienteNombre ?? '—' }}</td>
+              <td>{{ fechaNumerica(pedido.creadoEn) }}</td>
+              <td class="debe">{{ textoPendientes(pedido.pendientes) }}</td>
+              <td class="accion">
+                <button
+                  type="button"
+                  class="btn-primary entregar-pendiente"
+                  :disabled="entregandoPendiente !== null"
+                  @click="entregarPendiente(pedido)"
+                >
+                  {{ entregandoPendiente === pedido.id ? 'Entregando…' : 'Entregar pendiente' }}
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </template>
+
     <CobroAlEntregar
       v-if="porCobrar"
       :pedido="porCobrar"
@@ -430,6 +503,24 @@ function iconoMetodo(metodo: string): string {
 .btn-paso.hecho {
   color: var(--verde-compra);
   opacity: 1;
+}
+
+.titulo-pendientes {
+  margin: 18px 0 8px;
+  font-family: var(--font-display);
+  font-size: 15px;
+  color: var(--ink);
+}
+
+.debe {
+  font-weight: 700;
+  color: var(--terracotta);
+}
+
+.entregar-pendiente {
+  width: auto;
+  padding: 6px 12px;
+  font-size: 12px;
 }
 
 .bloqueo {

@@ -1,4 +1,4 @@
-import { EstadoPago, MetodoPago, Prisma, TasaIva } from '@prisma/client';
+import { EstadoPago, EstadoPedido, MetodoPago, Prisma, TasaIva } from '@prisma/client';
 import { importeDeLinea } from '../catalogo/precios';
 
 const Decimal = Prisma.Decimal;
@@ -101,14 +101,27 @@ export interface Comprobante {
  *
  * Lo pagado con el monedero no se factura (`totalAFacturar`): un pedido que
  * el monedero cubrio completo no tiene importe.
+ *
+ * La excepcion a "se haya entregado o no" es lo vendido sin inventario: un
+ * pedido PENDIENTE_ENTREGA no se factura hasta que se le entregue todo y pase
+ * a ENTREGADO. Va aqui, y no en el boton, para que lo frenen igual la factura
+ * de Mis pedidos, la de Finanzas, la del PDV y la de PUBLICO EN GENERAL.
  */
 export function bloqueoDeFacturacion(pedido: {
+  estado: EstadoPedido;
   estadoPago: EstadoPago;
   total: Decimal;
   pagadoConBilletera: Decimal;
 }): { codigo: string; mensaje: string } | null {
   if (pedido.estadoPago === EstadoPago.CANCELADO) {
     return { codigo: 'PEDIDO_CANCELADO', mensaje: 'Un pedido cancelado no se factura.' };
+  }
+  if (pedido.estado === EstadoPedido.PENDIENTE_ENTREGA) {
+    return {
+      codigo: 'PENDIENTE_DE_ENTREGA',
+      mensaje:
+        'Este pedido tiene productos pendientes de entrega; se podrá facturar cuando se entregue todo.',
+    };
   }
   if (pedido.estadoPago !== EstadoPago.PAGADO) {
     return {

@@ -377,6 +377,7 @@ model Producto {
   cargas      CargaRepartidor[]
   existenciasTienda InventarioTienda[]
   transferencias    TransferenciaItem[]
+  pendientes        PedidoPendiente[]
 
   @@index([categoriaId])
   @@map("productos")
@@ -512,6 +513,12 @@ model Tienda {
   /// el el carrito avisa que el pedido queda para la siguiente apertura. Null
   /// entero = sin capturar, y no se avisa nada.
   horario     Json?
+  /// Permitir vender sin inventario: el mostrador confirma aunque la tienda no
+  /// tenga todo, siempre que el pedido quede pagado. Al entregarse se descuenta
+  /// todo —el saldo puede quedar negativo— y lo que no habia queda debiendose
+  /// (`PedidoPendiente`). Apagarlo solo bloquea las ventas nuevas: lo que ya se
+  /// vendio asi sigue su curso (`Pedido.vendidoSinInventario`).
+  permitirVentaSinInventario Boolean @default(false)
 
   creadoEn      DateTime @default(now())
   actualizadoEn DateTime @updatedAt
@@ -536,8 +543,10 @@ model Tienda {
 /// Lo que hay de un producto en una tienda. Sube al aceptar una transferencia
 /// y baja cuando el punto de venta entrega un pedido.
 ///
-/// Igual que los saldos de bodega, nadie lo pisa: se suma o se resta. Un
-/// `CHECK` en la migracion impide que quede negativo.
+/// Igual que los saldos de bodega, nadie lo pisa: se suma o se resta. Solo
+/// queda negativo en una tienda que vende sin inventario: son piezas que ya se
+/// cobraron y se le deben al cliente. Fuera de eso lo impide el `WHERE` de
+/// `TiendasService.salir`.
 model InventarioTienda {
   tiendaId   String
   tienda     Tienda   @relation(fields: [tiendaId], references: [id])
@@ -880,6 +889,10 @@ enum EstadoPedido {
   RECOLECTADO
   EN_RUTA
   ENTREGADO
+  /// Mostrador de una tienda que vende sin inventario: se entrego lo que habia
+  /// y lo demas se le debe al cliente (`PedidoPendiente`). Para el inventario
+  /// y la caja ya salio entero, como ENTREGADO; no lo es para lo demas.
+  PENDIENTE_ENTREGA
 }
 
 /// Como se cobra lo que queda despues del cupon y de la billetera. La
@@ -1015,6 +1028,10 @@ model Pedido {
   /// dia de `cxcDesde` mas estos dias. Cambiarle el plazo al cliente no mueve
   /// lo que ya debe. `null` si no tenia plazo: la cuenta no vence.
   diasCredito          Int?
+  /// Se confirmo en el mostrador sin que la tienda tuviera todo, con su
+  /// "Permitir vender sin inventario" encendido. Se congela al crearlo: al
+  /// entregarlo se descuenta sin tope aunque la tienda ya lo haya apagado.
+  vendidoSinInventario Boolean   @default(false)
   estado           EstadoPedido @default(CONFIRMADO)
   /// Snapshot de la direccion de envio al momento del pedido.
   direccion        Json
@@ -1030,6 +1047,7 @@ model Pedido {
   cargas      CargaRepartidor[]
   entrega     EntregaPedido?
   pagos       PagoPedido[]
+  pendientes  PedidoPendiente[]
   /// Su CFDI, que puede cubrir tambien otros pedidos (el punto de venta los
   /// consolida). Uno como maximo por pedido: es una sola columna.
   facturaId   String?
@@ -1105,6 +1123,40 @@ model PedidoItem {
 
   @@index([pedidoId])
   @@map("pedido_items")
+}
+
+/// Lo que la tienda le debe al cliente de un pedido vendido sin inventario:
+/// se cobro y salio del saldo de la tienda (que quedo negativo), pero no habia
+/// en el anaquel. Es tambien el registro de esas ventas: que pedido, que
+/// producto, cuantas piezas, quien entrego y cuando.
+///
+/// Una fila por producto (`@@unique`). Quien la registra se congela con su
+/// nombre, igual que en la bitacora.
+model PedidoPendiente {
+  id         String   @id @default(uuid())
+  pedidoId   String
+  pedido     Pedido   @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+  productoId String
+  producto   Producto @relation(fields: [productoId], references: [id])
+
+  /// Snapshot, como en `PedidoItem`.
+  nombre   String
+  unidad   String
+  /// Piezas que faltaron. Siempre positivo (`CHECK` en la migracion).
+  cantidad Int
+
+  registradoEn        DateTime @default(now())
+  registradoPorId     String?
+  registradoPorNombre String
+
+  /// Cuando la tienda se las dio al cliente. Null mientras se le deban. Esa
+  /// entrega no vuelve a descontar: ya salieron del saldo al venderse.
+  entregadoEn        DateTime?
+  entregadoPorNombre String?
+
+  @@unique([pedidoId, productoId])
+  @@index([entregadoEn])
+  @@map("pedido_pendientes")
 }
 
 // ============================================================

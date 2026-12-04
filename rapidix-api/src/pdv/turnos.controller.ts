@@ -172,6 +172,30 @@ export class TurnosController {
     return this.pdv.entregar(id, usuario);
   }
 
+  /** Los pedidos de la tienda vendidos sin inventario a los que aun se les debe algo. */
+  @Get('tiendas/:id/pendientes-de-entrega')
+  pendientesDeEntrega(
+    @Param('id') id: string,
+    @UsuarioActual() usuario: UsuarioAutenticado,
+  ): Promise<PedidoDto[]> {
+    return this.pdv.pendientesDeEntrega(id, usuario);
+  }
+
+  /**
+   * "Entregar pendiente": la tienda le da al cliente lo que le debia, sin
+   * volver a descontar inventario, y el pedido pasa a Entregado. 409
+   * `SIN_PENDIENTES` si no debe nada; `SIN_EXISTENCIA_EN_TIENDA` si todavia no
+   * llega la mercancia.
+   */
+  @Post('pedidos/:id/entregar-pendientes')
+  @HttpCode(HttpStatus.OK)
+  entregarPendientes(
+    @Param('id') id: string,
+    @UsuarioActual() usuario: UsuarioAutenticado,
+  ): Promise<PedidoDto> {
+    return this.pdv.entregarPendientes(id, usuario);
+  }
+
   /**
    * Un pedido del turno abierto, listo para cargarlo en la caja y corregirlo.
    * 409 `TURNO_CERRADO`, `PEDIDO_FACTURADO`, `PEDIDO_EN_CAMINO`… si ya no se puede.
