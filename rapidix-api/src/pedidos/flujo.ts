@@ -17,6 +17,7 @@ export const NOMBRE_ESTADO_PEDIDO: Readonly<Record<EstadoPedido, string>> = {
   RECOLECTADO: 'Recolectado',
   EN_RUTA: 'En ruta',
   ENTREGADO: 'Entregado',
+  PENDIENTE_ENTREGA: 'Pendiente de entrega',
 };
 
 export interface Transicion {

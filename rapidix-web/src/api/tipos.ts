@@ -250,6 +250,11 @@ export interface ProductoPdv extends ProductoRecomendado {
  * Tienda, pero `agotado` y `enTienda` salen del inventario de esa tienda.
  */
 export type CatalogoPdv = Omit<CatalogoRecomendado, 'familias'> & {
+  /**
+   * La tienda vende sin inventario: `enTienda` deja de ser tope y lo que
+   * falte se queda debiendo. Lo que ella deshabilitó sigue saliendo agotado.
+   */
+  ventaSinInventario: boolean
   familias: (Omit<FamiliaRecomendada, 'productos'> & { productos: ProductoPdv[] })[]
 }
 
@@ -317,6 +322,8 @@ export type EstadoPedido =
   | 'RECOLECTADO'
   | 'EN_RUTA'
   | 'ENTREGADO'
+  /** Mostrador que vende sin inventario: se llevó lo que había y lo demás se le debe. */
+  | 'PENDIENTE_ENTREGA'
 
 /** Por qué el pago elegido no deja confirmar. */
 export interface ErrorPago {
@@ -545,7 +552,19 @@ export interface Pedido {
   direccion: Record<string, unknown> | null
   cupon: { code: string; titulo: string } | null
   items: ItemPedido[]
+  /** Se confirmó en la caja sin que la tienda tuviera todo. */
+  vendidoSinInventario: boolean
+  /** Lo que la tienda le quedó debiendo al entregarlo. Vacío si no debe nada. */
+  pendientes: PendienteDePedido[]
   creadoEn: string
+}
+
+/** Piezas cobradas que la tienda no tenía y le debe al cliente. */
+export interface PendienteDePedido {
+  productoId: string
+  nombre: string
+  unidad: string
+  cantidad: number
 }
 
 /**
@@ -1952,6 +1971,11 @@ export interface Tienda {
   responsable: string
   /** Una tienda no se borra: apagada, deja de ofrecerse como destino. */
   activa: boolean
+  /**
+   * La caja confirma aunque falten piezas, si el pedido queda pagado: lo que
+   * no hay se le queda debiendo al cliente.
+   */
+  permitirVentaSinInventario: boolean
   /** RFC con el que factura por defecto; `null` = el principal. */
   emisorRfc: string | null
   /** Informativo: no bloquea pedidos. `null` = sin capturar. */

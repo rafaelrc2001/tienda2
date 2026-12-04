@@ -1,4 +1,4 @@
-import { EstadoPago, MetodoPago, Prisma, TasaIva } from '@prisma/client';
+import { EstadoPago, EstadoPedido, MetodoPago, Prisma, TasaIva } from '@prisma/client';
 import {
   armarComprobante,
   baseAl16,
@@ -61,12 +61,36 @@ function exigirConceptosValidos(c: ReturnType<typeof armarComprobante>): void {
 }
 
 describe('bloqueoDeFacturacion', () => {
-  const bloqueo = (estadoPago: EstadoPago, pagadoConBilletera: number | string = 0) =>
+  const bloqueo = (
+    estadoPago: EstadoPago,
+    pagadoConBilletera: number | string = 0,
+    estado: EstadoPedido = EstadoPedido.ENTREGADO,
+  ) =>
     bloqueoDeFacturacion({
+      estado,
       estadoPago,
       total: D(100),
       pagadoConBilletera: D(pagadoConBilletera),
     })?.codigo ?? null;
+
+  it('un pedido pendiente de entrega no se factura aunque este pagado', () => {
+    expect(bloqueo(EstadoPago.PAGADO, 0, EstadoPedido.PENDIENTE_ENTREGA)).toBe(
+      'PENDIENTE_DE_ENTREGA',
+    );
+    const mensaje = bloqueoDeFacturacion({
+      estado: EstadoPedido.PENDIENTE_ENTREGA,
+      estadoPago: EstadoPago.PAGADO,
+      total: D(100),
+      pagadoConBilletera: D(0),
+    })?.mensaje;
+    expect(mensaje).toBe(
+      'Este pedido tiene productos pendientes de entrega; se podrá facturar cuando se entregue todo.',
+    );
+  });
+
+  it('entregado todo, ya se factura', () => {
+    expect(bloqueo(EstadoPago.PAGADO, 0, EstadoPedido.ENTREGADO)).toBeNull();
+  });
 
   it('solo deja facturar lo pagado, se haya entregado o no', () => {
     expect(bloqueo(EstadoPago.PAGADO)).toBeNull();

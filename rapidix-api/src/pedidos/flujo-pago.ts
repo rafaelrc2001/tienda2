@@ -49,6 +49,8 @@ const FUERA_DE_BODEGA: readonly EstadoPedido[] = [
   EstadoPedido.RECOLECTADO,
   EstadoPedido.EN_RUTA,
   EstadoPedido.ENTREGADO,
+  // Ya salio entero del saldo de la tienda: lo que se debe tambien.
+  EstadoPedido.PENDIENTE_ENTREGA,
 ];
 
 export type CodigoBloqueoPago =

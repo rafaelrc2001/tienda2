@@ -38,7 +38,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ErrorApi, http } from '@/api/http'
 import { useUiStore } from '@/stores/ui'
-import { dinero } from '@/utils/formato'
+import { dinero, salioDelMostrador, textoPendientes } from '@/utils/formato'
 import { filtrarPorTexto } from '@/utils/busqueda'
 import ComprobanteWhatsApp from '@/components/ComprobanteWhatsApp.vue'
 import PanelUltimoPedido from '@/components/tienda/PanelUltimoPedido.vue'
@@ -250,7 +250,7 @@ const puedeEntregar = computed(
     pedido.value !== null &&
     pedido.value.metodoEntrega === 'TIENDA' &&
     // El corregido de uno que ya se había entregado nace entregado.
-    pedido.value.estado !== 'ENTREGADO' &&
+    !salioDelMostrador(pedido.value.estado) &&
     !entregando.value,
 )
 
@@ -484,14 +484,20 @@ async function atender(encontrado: ClientePdv): Promise<void> {
 // Orden
 // ----------------------------------------------------------------
 
+/** Lo más que cabe en el campo de cantidad (tres dígitos). */
+const SIN_TOPE = 999
+
 /**
  * Lo que la tienda del turno puede vender de cada producto. Un agotado —sin
  * existencias en esta tienda o deshabilitado en su PDV → Inventario— tiene tope cero.
+ * Si la tienda vende sin inventario no hay tope: lo que falte se le queda
+ * debiendo al cliente, y la previsualización avisa cuánto.
  */
 const topes = computed(() => {
   const mapa = new Map<string, number>()
+  const sinTope = catalogo.value?.ventaSinInventario === true
   for (const f of catalogo.value?.familias ?? []) {
-    for (const p of f.productos) mapa.set(p.id, p.agotado ? 0 : p.enTienda)
+    for (const p of f.productos) mapa.set(p.id, p.agotado ? 0 : sinTope ? SIN_TOPE : p.enTienda)
   }
   return mapa
 })
@@ -840,7 +846,10 @@ async function confirmar(): Promise<void> {
       ui.exito(`Pedido ${props.correccion.pedido.folio} corregido: ahora es el ${nuevo.folio}`)
       pedido.value = nuevo
       // Ya entregado: el cliente se fue con la mercancía, se le manda el comprobante bueno.
-      if (nuevo.estado === 'ENTREGADO') comprobante.value = nuevo
+      if (salioDelMostrador(nuevo.estado)) {
+        comprobante.value = nuevo
+        avisarPendientes(nuevo)
+      }
     } else {
       pedido.value = await http.post<Pedido>(`/admin/pdv/turnos/${props.turno.id}/pedidos`, orden)
       ui.exito(`Pedido ${pedido.value.folio} confirmado`)
@@ -922,6 +931,7 @@ async function entregar(): Promise<void> {
   try {
     const entregado = await http.post<Pedido>(`/admin/pdv/pedidos/${pedido.value.id}/entregar`)
     ui.exito(`Pedido ${entregado.folio} entregado`)
+    avisarPendientes(entregado)
     comprobante.value = entregado
     limpiar()
   } catch (fallo) {
@@ -929,6 +939,15 @@ async function entregar(): Promise<void> {
   } finally {
     entregando.value = false
   }
+}
+
+/**
+ * Vendido sin inventario: el cliente se llevó lo que había y el cajero tiene
+ * que saber qué le quedó debiendo. Sigue a la vista en Corte de caja.
+ */
+function avisarPendientes(entregado: Pedido): void {
+  if (entregado.pendientes.length === 0) return
+  ui.info(`Se le queda debiendo: ${textoPendientes(entregado.pendientes)}`)
 }
 
 /**

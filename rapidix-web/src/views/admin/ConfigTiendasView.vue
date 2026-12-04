@@ -40,6 +40,8 @@ const formulario = ref({
   direccion: '',
   responsable: '',
   activa: true,
+  /** Nace apagado: la tienda solo vende lo que tiene. */
+  permitirVentaSinInventario: false,
   /** `''` = la cuenta principal. */
   emisorRfc: '',
   horario: horarioPorDefecto(),
@@ -87,6 +89,7 @@ function abrir(tienda: Tienda | null): void {
         direccion: tienda.direccion,
         responsable: tienda.responsable,
         activa: tienda.activa,
+        permitirVentaSinInventario: tienda.permitirVentaSinInventario,
         emisorRfc: tienda.emisorRfc ?? '',
         // Copia: editar la ficha no debe tocar la fila de la tabla si se cancela.
         horario: tienda.horario ? copiarHorario(tienda.horario) : horarioPorDefecto(),
@@ -96,6 +99,7 @@ function abrir(tienda: Tienda | null): void {
         direccion: '',
         responsable: '',
         activa: true,
+        permitirVentaSinInventario: false,
         emisorRfc: '',
         horario: horarioPorDefecto(),
       }
@@ -120,6 +124,7 @@ async function guardar(): Promise<void> {
       direccion: formulario.value.direccion.trim(),
       responsable: formulario.value.responsable.trim(),
       activa: formulario.value.activa,
+      permitirVentaSinInventario: formulario.value.permitirVentaSinInventario,
       emisorRfc: formulario.value.emisorRfc || null,
       horario: formulario.value.horario,
     }
@@ -288,6 +293,20 @@ async function guardar(): Promise<void> {
           Informativo: fuera de horario el pedido se acepta y se le avisa al cliente que queda
           programado para la siguiente apertura.
         </p>
+
+        <div class="toggle-row">
+          <div>
+            <p class="t-lbl">Permitir vender sin inventario</p>
+            <p class="t-sub">
+              La caja confirma aunque falten piezas, si el pedido queda pagado: el cliente se lleva
+              lo que hay y lo demás se le queda debiendo.
+            </p>
+          </div>
+          <label class="switch">
+            <input v-model="formulario.permitirVentaSinInventario" type="checkbox" />
+            <span class="slider-switch" />
+          </label>
+        </div>
 
         <div v-if="editando" class="toggle-row">
           <div>

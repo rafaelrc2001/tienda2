@@ -13,6 +13,7 @@ import { UsuarioAutenticado } from '../auth/jwt-payload';
 import { LineaAMover } from '../inventario/salidas-del-pedido';
 import { GuardarTiendaDto } from './dto/tienda.dto';
 import { HorarioSemanal, leerHorario } from '../configuracion/horario';
+import { libreParaEntregar, repartirEntrega } from './venta-sin-inventario';
 
 /**
  * Una fila del inventario de una tienda.
@@ -322,6 +323,10 @@ export class TiendasService {
    * lo que la tienda no tiene. Apagado se resta hasta donde haya y la venta
    * sigue, por lo mismo que en bodega: nadie deja de vender por un saldo que
    * todavia no se ha capturado.
+   *
+   * Lo que la tienda debe de ventas sin inventario ya esta restado del saldo
+   * pero sigue en el anaquel hasta que llegue lo que falta: cuenta como
+   * existencia (`deuda`). Sin deudas, todo es como siempre.
    */
   async salir(
     tx: Prisma.TransactionClient,
@@ -329,18 +334,30 @@ export class TiendasService {
     lineas: LineaAMover[],
     estricto: boolean,
   ): Promise<void> {
+    const deudas = await this.deuda(
+      tiendaId,
+      lineas.map((l) => l.productoId),
+      tx,
+    );
     for (const linea of lineas) {
       if (linea.cantidad <= 0) continue;
+      const deuda = deudas.get(linea.productoId) ?? 0;
       if (!estricto) {
+        // Hasta donde haya: el piso es lo que se debe, no el cero.
         await tx.$executeRaw`
           UPDATE inventario_tienda
-          SET cantidad = GREATEST(cantidad - ${linea.cantidad}, 0), "actualizadoEn" = now()
+          SET cantidad = GREATEST(cantidad - ${linea.cantidad}, LEAST(cantidad, ${-deuda})),
+              "actualizadoEn" = now()
           WHERE "tiendaId" = ${tiendaId} AND "productoId" = ${linea.productoId}
         `;
         continue;
       }
       const { count } = await tx.inventarioTienda.updateMany({
-        where: { tiendaId, productoId: linea.productoId, cantidad: { gte: linea.cantidad } },
+        where: {
+          tiendaId,
+          productoId: linea.productoId,
+          cantidad: { gte: linea.cantidad - deuda },
+        },
         data: { cantidad: { decrement: linea.cantidad } },
       });
       if (count === 0) {
@@ -358,12 +375,148 @@ export class TiendasService {
   }
 
   /**
+   * La salida de un pedido vendido sin inventario: se resta todo lo vendido
+   * aunque el saldo quede negativo, y devuelve lo que no habia para el, que es
+   * lo que la tienda le queda debiendo al cliente (`repartirEntrega`).
+   *
+   * Lo que hay para el se cuenta igual que al vendérselo (`libreParaEntregar`):
+   * las piezas prometidas a otros pedidos sin entregar no se le dan, asi que
+   * se debe lo que la caja aviso y esos pedidos se siguen pudiendo entregar.
+   *
+   * Cada fila se bloquea antes de leerla: dos entregas a la vez no pueden
+   * contar las mismas piezas como entregadas.
+   */
+  async salirSinTope(
+    tx: Prisma.TransactionClient,
+    tiendaId: string,
+    lineas: LineaAMover[],
+  ): Promise<LineaAMover[]> {
+    const porProducto = new Map<string, number>();
+    for (const l of lineas) {
+      if (l.cantidad <= 0) continue;
+      porProducto.set(l.productoId, (porProducto.get(l.productoId) ?? 0) + l.cantidad);
+    }
+    const ids = [...porProducto.keys()];
+    if (ids.length === 0) return [];
+    await tx.$queryRaw`
+      SELECT 1 FROM inventario_tienda
+      WHERE "tiendaId" = ${tiendaId} AND "productoId" IN (${Prisma.join(ids)})
+      FOR UPDATE
+    `;
+    const [saldos, prometido, deudas] = await Promise.all([
+      tx.inventarioTienda.findMany({
+        where: { tiendaId, productoId: { in: ids } },
+        select: { productoId: true, cantidad: true },
+      }),
+      this.prometido(tiendaId, ids, tx),
+      this.deuda(tiendaId, ids, tx),
+    ]);
+    const saldoDe = new Map(saldos.map((s) => [s.productoId, s.cantidad]));
+
+    const pendientes: LineaAMover[] = [];
+    for (const [productoId, cantidad] of porProducto) {
+      const libre = libreParaEntregar({
+        saldo: saldoDe.get(productoId) ?? 0,
+        deuda: deudas.get(productoId) ?? 0,
+        prometido: prometido.get(productoId) ?? 0,
+        propias: cantidad,
+      });
+      const reparto = repartirEntrega(cantidad, libre);
+      await tx.inventarioTienda.upsert({
+        where: { tiendaId_productoId: { tiendaId, productoId } },
+        create: { tiendaId, productoId, cantidad: -cantidad },
+        update: { cantidad: { decrement: cantidad } },
+      });
+      if (reparto.pendientes > 0) pendientes.push({ productoId, cantidad: reparto.pendientes });
+    }
+    return pendientes;
+  }
+
+  /**
+   * Que la tienda ya tiene lo que le debe a un cliente, antes de darselo: 409
+   * `SIN_EXISTENCIA_EN_TIENDA` con lo que todavia no llega. No mueve el saldo:
+   * esas piezas salieron al venderse.
+   *
+   * En el anaquel hay saldo mas lo que se debe (`libreParaEntregar`), y lo
+   * prometido a pedidos sin entregar es de ellos. Con `controlInventario`
+   * apagado no se revisa, como en `salir`: el saldo puede no estar capturado.
+   */
+  async exigirParaPendientes(
+    tx: Prisma.TransactionClient,
+    tiendaId: string,
+    lineas: (LineaAMover & { nombre: string })[],
+    estricto: boolean,
+  ): Promise<void> {
+    if (!estricto || lineas.length === 0) return;
+    const ids = lineas.map((l) => l.productoId);
+    await tx.$queryRaw`
+      SELECT 1 FROM inventario_tienda
+      WHERE "tiendaId" = ${tiendaId} AND "productoId" IN (${Prisma.join(ids)})
+      FOR UPDATE
+    `;
+    const [saldos, prometido, deudas] = await Promise.all([
+      tx.inventarioTienda.findMany({
+        where: { tiendaId, productoId: { in: ids } },
+        select: { productoId: true, cantidad: true },
+      }),
+      this.prometido(tiendaId, ids, tx),
+      this.deuda(tiendaId, ids, tx),
+    ]);
+    const saldoDe = new Map(saldos.map((s) => [s.productoId, s.cantidad]));
+    const faltan = lineas.filter(
+      (l) =>
+        libreParaEntregar({
+          saldo: saldoDe.get(l.productoId) ?? 0,
+          deuda: deudas.get(l.productoId) ?? 0,
+          prometido: prometido.get(l.productoId) ?? 0,
+          propias: 0,
+        }) < l.cantidad,
+    );
+    if (faltan.length > 0) {
+      throw new ConflictException({
+        statusCode: 409,
+        code: 'SIN_EXISTENCIA_EN_TIENDA',
+        message:
+          'La tienda todavía no tiene lo que se debe de ' +
+          faltan.map((l) => `${l.nombre} (${l.cantidad})`).join(', ') +
+          ': recíbelo antes de entregarlo.',
+      });
+    }
+  }
+
+  /**
+   * Lo que la tienda le debe a sus clientes de ventas sin inventario:
+   * `productoId` -> piezas. Ya salio del saldo, que por eso esta negativo, y
+   * no ha llegado. Un pedido cancelado ya no debe nada.
+   */
+  private async deuda(
+    tiendaId: string,
+    ids: string[],
+    db: Prisma.TransactionClient = this.prisma,
+  ): Promise<Map<string, number>> {
+    if (ids.length === 0) return new Map();
+    const grupos = await db.pedidoPendiente.groupBy({
+      by: ['productoId'],
+      where: {
+        productoId: { in: ids },
+        entregadoEn: null,
+        pedido: { turno: { tiendaId }, estadoPago: { not: EstadoPago.CANCELADO } },
+      },
+      _sum: { cantidad: true },
+    });
+    return new Map(grupos.map((g) => [g.productoId, g._sum.cantidad ?? 0]));
+  }
+
+  /**
    * Piezas prometidas de la tienda: `productoId` -> piezas. Las de pedidos sin
    * entregar —los de mostrador de sus turnos y los de la app que se recogen
    * aqui; un cancelado ya no aparta nada— y las que manda en transferencias
    * pendientes: siguen en el anaquel hasta que el destino las acepta, pero ya
    * tienen dueño. Lo comparten `disponibles` (lo que se vende), `inventario`
    * (lo que ve el gerente) y `exigirParaTransferir` para que no diverjan.
+   *
+   * Un pedido PENDIENTE_ENTREGA no promete nada: al entregarse ya salio entero
+   * del saldo, y lo que se debe es lo que lo dejo negativo.
    */
   private async prometido(
     tiendaId: string,
@@ -378,7 +531,7 @@ export class TiendasService {
           pedido: {
             OR: [{ turno: { tiendaId } }, { tiendaId }],
             metodoEntrega: MetodoEntrega.TIENDA,
-            estado: { not: EstadoPedido.ENTREGADO },
+            estado: { notIn: [EstadoPedido.ENTREGADO, EstadoPedido.PENDIENTE_ENTREGA] },
             estadoPago: { not: EstadoPago.CANCELADO },
           },
         },
@@ -581,6 +734,9 @@ export class TiendasService {
       direccion: dto.direccion.trim(),
       responsable: dto.responsable.trim(),
       ...(dto.activa !== undefined && { activa: dto.activa }),
+      ...(dto.permitirVentaSinInventario !== undefined && {
+        permitirVentaSinInventario: dto.permitirVentaSinInventario,
+      }),
       ...(dto.emisorRfc !== undefined && { emisorRfc: dto.emisorRfc || null }),
       // Se guarda normalizado (los siete dias, los cerrados en null) para que
       // quien lo lea no tenga que adivinar que significa un dia ausente.

@@ -51,14 +51,21 @@ export interface TotalesDelTurno {
 }
 
 /**
+ * Si la mercancia ya salio del mostrador: entregado, o entregado en parte con
+ * lo demas debiendose (vendido sin inventario). Para la caja los dos son lo
+ * mismo: se cobro entero y salio entero del saldo de la tienda.
+ */
+export function salioDelMostrador(estado: EstadoPedido): boolean {
+  return estado === EstadoPedido.ENTREGADO || estado === EstadoPedido.PENDIENTE_ENTREGA;
+}
+
+/**
  * Si el pedido salio a credito en este turno: con la misma regla de entrega
  * que `cobradoEnCaja`, pero sin dinero en caja.
  */
 export function aCreditoEnCaja(pedido: PedidoDelTurno): boolean {
   if (pedido.estadoPago !== EstadoPago.CREDITO) return false;
-  return (
-    pedido.metodoEntrega === MetodoEntrega.DOMICILIO || pedido.estado === EstadoPedido.ENTREGADO
-  );
+  return pedido.metodoEntrega === MetodoEntrega.DOMICILIO || salioDelMostrador(pedido.estado);
 }
 
 /**
@@ -73,16 +80,14 @@ export function aCreditoEnCaja(pedido: PedidoDelTurno): boolean {
  */
 export function cobradoEnCaja(pedido: PedidoDelTurno): boolean {
   if (pedido.estadoPago !== EstadoPago.PAGADO) return false;
-  return (
-    pedido.metodoEntrega === MetodoEntrega.DOMICILIO || pedido.estado === EstadoPedido.ENTREGADO
-  );
+  return pedido.metodoEntrega === MetodoEntrega.DOMICILIO || salioDelMostrador(pedido.estado);
 }
 
 /** Para llevar, vivo y todavia en el mostrador. */
 export function porEntregarEnCaja(pedido: PedidoDelTurno): boolean {
   return (
     pedido.metodoEntrega === MetodoEntrega.TIENDA &&
-    pedido.estado !== EstadoPedido.ENTREGADO &&
+    !salioDelMostrador(pedido.estado) &&
     pedido.estadoPago !== EstadoPago.CANCELADO
   );
 }
@@ -123,7 +128,7 @@ export function productosEntregados(pedidos: PedidoConProductos[]): ProductoEntr
   for (const pedido of pedidos) {
     if (
       pedido.metodoEntrega !== MetodoEntrega.TIENDA ||
-      pedido.estado !== EstadoPedido.ENTREGADO ||
+      !salioDelMostrador(pedido.estado) ||
       pedido.estadoPago === EstadoPago.CANCELADO
     ) {
       continue;
