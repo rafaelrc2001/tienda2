@@ -61,6 +61,9 @@ model Usuario {
   entregasAceptadas     Corte[]     @relation("EntregasAceptadas")
   abonos          CorteAbono[]
   abonosAceptados CorteAbono[]      @relation("AbonosAceptados")
+  // Rutas CXC: las que cobra y las que dio de alta.
+  rutasCxc        RutaCxc[]         @relation("RutasCxcDelCobrador")
+  rutasCxcCreadas RutaCxc[]         @relation("RutasCxcCreadas")
   // Finanzas: lo que acepto o cobro.
   ingresos        Ingreso[]
   pagosPedido     PagoPedido[]
@@ -1047,6 +1050,8 @@ model Pedido {
   cargas      CargaRepartidor[]
   entrega     EntregaPedido?
   pagos       PagoPedido[]
+  /// Las rutas de cobranza en que ha ido. La viva es la de `salidaEn` null.
+  rutasCxc    RutaCxcPedido[]
   pendientes  PedidoPendiente[]
   /// Su CFDI, que puede cubrir tambien otros pedidos (el punto de venta los
   /// consolida). Uno como maximo por pedido: es una sola columna.
@@ -1551,6 +1556,8 @@ model Corte {
   pedidos  Pedido[]
   sesiones SesionEntrega[]
   entregas EntregaRuta[]
+  /// La ruta de cobranza que liquida, si el corte es de una. Una como maximo.
+  rutasCxc RutaCxc[]
   abonos   CorteAbono[]
   ingresos Ingreso[]
 
@@ -1659,6 +1666,13 @@ model PagoPedido {
   /// ingreso del corte.
   enPuerta Boolean @default(false)
 
+  /// Abono que el cobrador recibio en una ruta CXC. Igual que el de la
+  /// puerta, el dinero va a su corte y no trae ingreso propio al registrarse:
+  /// el efectivo entra con el ingreso del corte, y la transferencia deja el
+  /// suyo cuando Finanzas acepta la entrega de ese corte.
+  rutaCxcId String?
+  rutaCxc   RutaCxc? @relation(fields: [rutaCxcId], references: [id])
+
   registradoPorId String
   registradoPor   Usuario  @relation(fields: [registradoPorId], references: [id])
   creadoEn        DateTime @default(now())
@@ -1666,7 +1680,75 @@ model PagoPedido {
   ingreso Ingreso?
 
   @@index([pedidoId])
+  @@index([rutaCxcId])
   @@map("pagos_pedido")
+}
+
+/// Una ruta de cobranza: un cobrador sale a cobrar cuentas por cobrar. Sigue
+/// la logica de las entregas de ruta, sin camion: se le asignan pedidos con
+/// saldo, registra abonos en cada uno y al cerrarla nace su corte, que
+/// Finanzas acepta por el mismo camino que el de un reparto.
+model RutaCxc {
+  id String @id @default(uuid())
+
+  /// Folio de cobranza: RCX000123, de la secuencia `rutas_cxc_folio_seq`.
+  folio String @unique
+  /// Opcional: la zona o la colonia, para reconocerla de un vistazo.
+  nombre String?
+
+  /// Quien cobra. Lo elige quien la crea, del personal de Ruta.
+  responsableId String
+  responsable   Usuario @relation("RutasCxcDelCobrador", fields: [responsableId], references: [id])
+  creadoPorId   String
+  creadoPor     Usuario @relation("RutasCxcCreadas", fields: [creadoPorId], references: [id])
+  creadoEn      DateTime @default(now())
+
+  /// "Cerrar ruta": los no cobrados se sueltan y nace el corte. Null mientras viva.
+  cerradaEn DateTime?
+  corteId   String?   @unique
+  corte     Corte?    @relation(fields: [corteId], references: [id])
+
+  pedidos RutaCxcPedido[]
+  abonos  PagoPedido[]
+
+  @@index([responsableId, cerradaEn])
+  @@map("rutas_cxc")
+}
+
+/// Por que un pedido dejo su ruta de cobranza.
+enum SalidaRutaCxc {
+  /// Lo quito quien la maneja antes de cerrarla.
+  QUITADO
+  /// Se saldo fuera de la ruta (Finanzas -> CXC). El cobrador lo sigue viendo
+  /// en su ruta, marcado, para no ir a cobrarlo.
+  PAGADO_EN_TIENDA
+  /// La ruta se cerro con el pedido saldado.
+  COBRADO
+  /// La ruta se cerro y el pedido sigue debiendo: queda libre para otra ruta.
+  NO_COBRADO
+}
+
+/// Un pedido dentro de una ruta de cobranza, con su historia.
+///
+/// **Un pedido solo puede estar en una ruta CXC viva a la vez**: lo garantiza
+/// un indice unico parcial sobre `pedidoId WHERE salidaEn IS NULL`, escrito en
+/// la migracion porque Prisma no sabe expresarlo. Al salir (por cualquier
+/// motivo) la fila se queda como historia y el pedido puede entrar a otra.
+model RutaCxcPedido {
+  id        String  @id @default(uuid())
+  rutaCxcId String
+  rutaCxc   RutaCxc @relation(fields: [rutaCxcId], references: [id])
+  pedidoId  String
+  pedido    Pedido  @relation(fields: [pedidoId], references: [id])
+
+  asignadoEn DateTime       @default(now())
+  /// Null mientras sigue en la ruta.
+  salidaEn   DateTime?
+  motivo     SalidaRutaCxc?
+
+  @@index([rutaCxcId])
+  @@index([pedidoId])
+  @@map("rutas_cxc_pedidos")
 }
 
 // ============================================================

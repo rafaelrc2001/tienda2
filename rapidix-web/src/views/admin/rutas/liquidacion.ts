@@ -184,6 +184,14 @@ export function estadoEnHistorial(entrega: EntregaEnHistorial): string {
 }
 
 /**
+ * El folio con que se nombra un corte: el de reparto, el de su ruta de
+ * cobranza o, en los de jornada entera de antes, ninguno.
+ */
+export function folioDelCorte(corte: Corte): string | null {
+  return corte.entrega?.folio ?? corte.rutaCxc?.folio ?? null
+}
+
+/**
  * El adeudo del repartidor, ya con la tolerancia. Un abono que Finanzas no ha
  * aceptado todavía **no** lo baja: ese dinero sigue siendo del repartidor.
  */

@@ -8,6 +8,8 @@ import { CortesService } from './cortes.service';
 import { RutasController } from './rutas.controller';
 import { FinanzasCortesController } from './finanzas-cortes.controller';
 import { EvidenciaController } from './evidencia.controller';
+import { RutasCxcService } from './rutas-cxc.service';
+import { RutasCxcController } from './rutas-cxc.controller';
 
 /**
  * Rutas vive aparte de Pedidos aunque mueva pedidos: lo suyo es la jornada, el
@@ -21,8 +23,10 @@ import { EvidenciaController } from './evidencia.controller';
  */
 @Module({
   imports: [PedidosModule, InventarioModule, ConfiguracionModule, IngresosModule],
-  controllers: [RutasController, FinanzasCortesController, EvidenciaController],
-  providers: [RutasService, CortesService],
+  // Rutas CXC antes que Rutas: sus rutas literales no deben quedar a la
+  // sombra de un parametro que se agregue despues en `admin/rutas`.
+  controllers: [RutasCxcController, RutasController, FinanzasCortesController, EvidenciaController],
+  providers: [RutasService, CortesService, RutasCxcService],
   exports: [RutasService, CortesService],
 })
 export class RutasModule {}

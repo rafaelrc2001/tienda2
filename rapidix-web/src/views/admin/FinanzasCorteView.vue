@@ -23,6 +23,11 @@
  *
  * La API vuelve a comprobar el orden (409) y que quien acepta no sea quien
  * liquidó (`RECIBE_EL_MISMO`): de esos solo se enseña el mensaje.
+ *
+ * El corte de una **ruta CXC** (cobranza) no trae mercancía: su devolución
+ * nace aceptada y en su lugar se enseña lo cobrado por forma de pago. El
+ * efectivo se acepta como el de un reparto; la transferencia queda en
+ * Ingresos al aceptar la entrega.
  */
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -35,6 +40,7 @@ import {
   centavos,
   esperaDelCorte,
   faltanteDe,
+  folioDelCorte,
   nombreEstadoCorte,
   nombreResultado,
 } from './rutas/liquidacion'
@@ -125,6 +131,9 @@ const textoConfirmacion = computed(() => {
   if (paso === 'dinero') {
     return `Recibes ${dinero(c.dineroPorAceptar ?? 0)} de ${c.repartidorNombre}. Queda anotado en Ingresos y ya no se puede corregir.`
   }
+  if (c.rutaCxc) {
+    return 'Los abonos por transferencia de la ruta quedan anotados en Ingresos. Si el dinero aceptado no cubre lo que dice el sistema, el corte queda con adeudo.'
+  }
   return 'Los pedidos en efectivo quedan pagados y los de crédito pasan a CXC. Si el dinero aceptado no cubre lo que dice el sistema, el corte queda con adeudo.'
 })
 
@@ -214,7 +223,7 @@ async function rechazar(): Promise<void> {
     <template v-else-if="corte && detalle">
       <header class="cabeza">
         <div class="datos">
-          <p class="titulo">{{ corte.entrega?.folio ?? 'Corte sin folio' }}</p>
+          <p class="titulo">{{ folioDelCorte(corte) ?? 'Corte sin folio' }}</p>
           <p class="cuenta">🛵 {{ corte.repartidorNombre }}</p>
         </div>
         <span class="mini-tag" :class="{ cerrado: corte.estado === 'CERRADO' }">
@@ -223,8 +232,50 @@ async function rechazar(): Promise<void> {
       </header>
 
       <div class="tarjeta">
+        <!-- Ruta CXC: no hay mercancía; lo cobrado por forma de pago y cada abono. -->
+        <section v-if="corte.rutaCxc" class="paso">
+          <h3 class="paso-titulo">Cobranza</h3>
+          <table class="tabla-lineas">
+            <tbody>
+              <tr>
+                <td>Total cobrado</td>
+                <td class="num fuerte">{{ dinero(corte.rutaCxc.cobrado) }}</td>
+              </tr>
+              <tr>
+                <td>💵 Efectivo · lo que debe entregar</td>
+                <td class="num">{{ dinero(corte.rutaCxc.efectivo) }}</td>
+              </tr>
+              <tr>
+                <td>🏦 Transferencia</td>
+                <td class="num">{{ dinero(corte.rutaCxc.transferencia) }}</td>
+              </tr>
+            </tbody>
+          </table>
+          <div v-if="detalle.cobrosCxc.length > 0" class="desplaza">
+            <table class="tabla-lineas pedidos">
+              <thead>
+                <tr>
+                  <th>Pedido</th>
+                  <th>Cliente</th>
+                  <th>Forma de pago</th>
+                  <th class="num">Abono</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="(cobro, i) in detalle.cobrosCxc" :key="i">
+                  <td class="fecha">{{ cobro.pedidoFolio }}</td>
+                  <td>{{ cobro.clienteNombre }}</td>
+                  <td>{{ nombreMetodoPago(cobro.metodo) }}</td>
+                  <td class="num">{{ dinero(cobro.monto) }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p v-else class="nota">No se cobró nada en esta ruta.</p>
+        </section>
+
         <!-- 1. La mercancía que regresa. -->
-        <section class="paso">
+        <section v-else class="paso">
           <h3 class="paso-titulo">Entrega de devolución</h3>
           <table v-if="detalle.conteo.length > 0" class="tabla-lineas">
             <thead>
@@ -407,7 +458,7 @@ async function rechazar(): Promise<void> {
     <div v-if="confirmando && corte" class="modal-overlay" @click.self="confirmando = null">
       <div class="modal-sheet" role="dialog" :aria-label="TITULO[confirmando]">
         <div class="modal-handle" />
-        <p class="modal-title">{{ TITULO[confirmando] }} · {{ corte.entrega?.folio ?? 'corte' }}</p>
+        <p class="modal-title">{{ TITULO[confirmando] }} · {{ folioDelCorte(corte) ?? 'corte' }}</p>
         <p class="modal-texto">{{ textoConfirmacion }}</p>
 
         <div class="modal-actions">

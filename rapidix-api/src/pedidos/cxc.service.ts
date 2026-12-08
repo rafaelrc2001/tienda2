@@ -7,6 +7,7 @@ import { actorDe } from './bitacora';
 import { importeDeLinea } from '../catalogo/precios';
 import { diaEn, zonaDelNegocio } from '../ingresos/rango-de-fechas';
 import { pagadoDelPedido, pagoCabe, saldoDelPedido, vencimiento } from './cxc';
+import { salidaPorPagoFuera } from '../rutas/rutas-cxc';
 import { RegistrarPagoDto } from './dto/registrar-pago.dto';
 import { FinanzasService } from './finanzas.service';
 import { FlujoPedidosService } from './flujo-pedidos.service';
@@ -236,6 +237,17 @@ export class CxcService {
       const saldo = saldoDelPedido({ ...pedido, pagos: [...pedido.pagos, { monto }] });
       if (saldo.isZero()) {
         await this.finanzas.marcarPagado(tx, pedidoId, quien, 'Cuenta por cobrar saldada.');
+      }
+
+      // Pagado en tienda: si con esto salda, sale de su ruta de cobranza viva
+      // marcado asi, y el cobrador lo ve para no ir a cobrarlo. Uno parcial lo
+      // deja en la ruta: el cobrador ve el saldo nuevo, que se calcula en vivo.
+      const salida = salidaPorPagoFuera(saldo);
+      if (salida) {
+        await tx.rutaCxcPedido.updateMany({
+          where: { pedidoId, salidaEn: null },
+          data: { salidaEn: new Date(), motivo: salida },
+        });
       }
 
       this.logger.log(
