@@ -66,7 +66,14 @@ body {
   font-family: var(--font-body);
   color: var(--ink);
   background: var(--cream);
+  /*
+   * `dvh` y no `vh`: en Safari de iPhone `100vh` es el alto con la barra del
+   * navegador escondida, más que lo visible. Con eso el documento sobraba, la
+   * ventana podía desplazarse y la columna entera subía dejando un hueco gris
+   * bajo «Comprar ahora». `100vh` queda de respaldo para navegadores sin `dvh`.
+   */
   min-height: 100vh;
+  min-height: 100dvh;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -79,6 +86,7 @@ body {
 
 #app {
   min-height: 100vh;
+  min-height: 100dvh;
 }
 
 /* ------------------------------------------------------------------

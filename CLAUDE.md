@@ -13,6 +13,12 @@ Dos proyectos npm independientes (no hay `package.json` en la raíz ni workspace
 
 Todo el código, nombres y comentarios están en español. Los comentarios explican el *por qué*; mantener esa densidad. En `rapidix-api` los comentarios se escriben sin acentos ("decision", "tambien"); en `rapidix-web` sí llevan acentos. Prettier: comillas simples, comas finales, 100 columnas.
 
+## Compatibilidad
+- La app se usa mucho en iPhone (Safari). Para alturas de pantalla
+  usa dvh en lugar de vh, y respeta safe-area-inset-bottom en
+  barras fijas inferiores.
+- Todo cambio de interfaz debe funcionar en Safari de iPhone y en Android.
+
 ## Comandos
 
 ### rapidix-api
