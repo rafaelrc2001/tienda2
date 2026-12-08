@@ -150,7 +150,12 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="app-frame" :class="`is-${variante}`">
-    <div class="app-column" :style="{ '--alto-nav': `${altoNav}px` }">
+    <!-- `sin-cinta`: abajo no hay cinta que cubra el área segura; la reserva `.app-screen`. -->
+    <div
+      class="app-column"
+      :class="{ 'sin-cinta': sinNav || navOculto }"
+      :style="{ '--alto-nav': `${altoNav}px` }"
+    >
       <header v-if="titulo" class="app-topbar">
         <!-- La salida gana a la hamburguesa: en estas pantallas se viene a hacer una cosa y volver. -->
         <RouterLink v-if="volverA" :to="volverA" class="volver-btn">
@@ -464,5 +469,23 @@ onBeforeUnmount(() => {
 .app-column:has(.pegada-al-nav) .app-screen,
 .app-column:has(.sin-colchon) .app-screen {
   padding-bottom: 0;
+}
+
+/*
+ * Sin cinta abajo —la pantalla no la lleva (`sinNav`, el PDV) o se escondió al
+ * bajar— nadie reserva el área segura. Con `viewport-fit=cover` la columna llega
+ * al borde del teléfono, y en iPhone esa franja queda bajo la barra flotante de
+ * Safari o la rayita de inicio: lo último de la pantalla («¿Con cuánto paga?»,
+ * «Comprar ahora») quedaba tapado. Lo reserva entonces `.app-screen`, y como un
+ * sticky no baja más allá del padding de quien desplaza, las barras pegadas al
+ * pie también suben. En Android y escritorio el inset vale 0 y no cambia nada.
+ */
+.app-column.sin-cinta .app-screen {
+  padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+}
+
+.app-column.sin-cinta:has(.pegada-al-nav) .app-screen,
+.app-column.sin-cinta:has(.sin-colchon) .app-screen {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 </style>

@@ -2293,7 +2293,8 @@ function limpiar(): void {
 
 .teclado-cantidad.al-pie {
   left: 50%;
-  bottom: 8px;
+  /* Por encima de la barra de Safari y la rayita de inicio del iPhone. */
+  bottom: calc(8px + env(safe-area-inset-bottom, 0px));
   transform: translateX(-50%);
 }
 
