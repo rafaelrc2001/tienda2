@@ -100,7 +100,32 @@ function alDesplazar() {
   else if (acumulado < -UMBRAL) navOculto.value = false
 }
 
+/**
+ * Al abrir el teclado (el buscador de la Tienda, un formulario) Safari de iPhone
+ * desplaza la ventana para que el campo quede a la vista, y al cerrarlo a veces
+ * la deja así: la columna se queda subida, sin cabezal arriba y con un hueco
+ * gris abajo. La ventana nunca debe desplazarse —quien lo hace es
+ * `.app-screen`—, así que al soltar el foco se regresa a cero. Se espera un
+ * momento porque Safari termina de animar el teclado después del `focusout`, y
+ * si el foco pasó a otro campo no se toca: el teclado sigue abierto.
+ */
+let temporizadorFoco: ReturnType<typeof setTimeout> | null = null
+
+function alSoltarFoco() {
+  if (temporizadorFoco) clearTimeout(temporizadorFoco)
+  temporizadorFoco = setTimeout(() => {
+    const activo = document.activeElement
+    const escribiendo =
+      activo instanceof HTMLInputElement ||
+      activo instanceof HTMLTextAreaElement ||
+      activo instanceof HTMLSelectElement
+    if (!escribiendo && (window.scrollY !== 0 || window.scrollX !== 0)) window.scrollTo(0, 0)
+  }, 100)
+}
+
 onMounted(() => {
+  document.addEventListener('focusout', alSoltarFoco)
+
   // Se engancha siempre, aunque la pantalla de entrada no lleve barra: el
   // layout sobrevive al cambio de ruta y `sinNav` puede apagarse después.
   pantalla.value?.addEventListener('scroll', alDesplazar, { passive: true })
@@ -116,6 +141,8 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  document.removeEventListener('focusout', alSoltarFoco)
+  if (temporizadorFoco) clearTimeout(temporizadorFoco)
   pantalla.value?.removeEventListener('scroll', alDesplazar)
   observador?.disconnect()
 })
@@ -380,6 +407,11 @@ onBeforeUnmount(() => {
   overflow-x: hidden;
   /* Colchón para que la última fila no quede pegada al borde. */
   padding-bottom: 18px;
+  /*
+   * Al llegar al final, Safari de iPhone le pasaba el scroll a la ventana y la
+   * columna entera subía. Quien desplaza es solo esta caja.
+   */
+  overscroll-behavior: contain;
   scrollbar-width: none;
 }
 
