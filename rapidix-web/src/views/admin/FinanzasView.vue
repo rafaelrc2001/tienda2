@@ -76,8 +76,8 @@ const bitacoraDe = ref<PedidoEnFinanzas | null>(null)
 
 /**
  * Los pedidos que se están facturando: uno, o varios con «Facturar varios».
- * Si se puede lo dice la API (`facturable`: pagado y sin CFDI), igual que en
- * Mis pedidos.
+ * Si se puede lo dice la API (`facturable`: pagado, o a crédito y entregado, y sin
+ * CFDI), igual que en Mis pedidos.
  */
 const facturando = ref<PedidoEnFinanzas[] | null>(null)
 const descargando = ref<string | null>(null)
@@ -458,7 +458,7 @@ function direccionCorta(pedido: PedidoEnFinanzas): string {
                   type="button"
                   class="btn-primary"
                   :disabled="!pedido.facturable"
-                  :title="pedido.facturable ? undefined : 'Se puede facturar cuando esté pagado.'"
+                  :title="pedido.facturable ? undefined : 'Se puede facturar cuando esté pagado, o si es a crédito, cuando se entregue.'"
                   @click="facturando = [pedido]"
                 >
                   Facturar

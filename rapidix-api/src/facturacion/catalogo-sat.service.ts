@@ -40,8 +40,9 @@ export interface FormaPagoSat {
 }
 
 /**
- * 99 «Por definir» solo vale con metodo PPD. Rapidix factura lo ya pagado
- * (PUE, `comprobante.ts`), asi que el SAT la rechazaria: no se ofrece.
+ * 99 «Por definir» solo vale con metodo PPD. Rapidix factura todo como PUE,
+ * tambien lo entregado a credito (`comprobante.ts`), asi que el SAT la
+ * rechazaria: no se ofrece.
  */
 const FORMA_PAGO_POR_DEFINIR = '99';
 

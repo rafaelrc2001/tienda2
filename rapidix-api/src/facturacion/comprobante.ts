@@ -91,10 +91,19 @@ export interface Comprobante {
 /**
  * Por que todavia no se puede facturar, o null si ya se puede.
  *
- * Solo cuenta el pago: se factura lo que esta PAGADO (el CFDI va con metodo
- * PUE, pago en una sola exhibicion), se haya entregado o no. Decision del
- * negocio: si despues una entrega parcial baja el total, el CFDI ya timbrado
- * no se corrige solo y hay que cancelarlo y emitir otro a mano.
+ * Se factura lo que esta PAGADO (el CFDI va con metodo PUE, pago en una sola
+ * exhibicion), se haya entregado o no. Decision del negocio: si despues una
+ * entrega parcial baja el total, el CFDI ya timbrado no se corrige solo y hay
+ * que cancelarlo y emitir otro a mano.
+ *
+ * Tambien lo que esta a CREDITO y ya se entrego: el cliente se llevo la
+ * mercancia y la debe (es cuenta por cobrar), y el negocio le da su factura
+ * sin esperar a que pague. Antes de entregarse no, porque a credito todavia
+ * puede regresar a bodega y cancelarse. Decision del negocio: sale PUE como
+ * las demas, por el total y con la forma de pago del pedido, no PPD; cuando la
+ * CXC se salda pasa a PAGADO y ya tiene su CFDI, asi que no se factura dos
+ * veces. No mira la bandera `Cliente.credito`: lo que cuenta es lo que Finanzas
+ * decidio sobre este pedido, y la bandera se puede apagar despues.
  *
  * Pago pendiente no, ni siquiera el efectivo ya cobrado en la puerta: se
  * factura cuando Finanzas acepta el corte y el pedido pasa a PAGADO.
@@ -123,7 +132,13 @@ export function bloqueoDeFacturacion(pedido: {
         'Este pedido tiene productos pendientes de entrega; se podrá facturar cuando se entregue todo.',
     };
   }
-  if (pedido.estadoPago !== EstadoPago.PAGADO) {
+  if (pedido.estadoPago === EstadoPago.CREDITO && pedido.estado !== EstadoPedido.ENTREGADO) {
+    return {
+      codigo: 'CREDITO_SIN_ENTREGAR',
+      mensaje: 'Este pedido es a crédito: podrás facturarlo cuando se entregue.',
+    };
+  }
+  if (pedido.estadoPago !== EstadoPago.PAGADO && pedido.estadoPago !== EstadoPago.CREDITO) {
     return {
       codigo: 'PEDIDO_SIN_PAGAR',
       mensaje: 'Podrás facturar este pedido cuando quede pagado.',
