@@ -11,6 +11,7 @@ import {
   esperaDelCorte,
   estadoEnHistorial,
   faltanteDe,
+  folioDelCorte,
   lineaDelArqueo,
   limitarDevuelto,
   lineaDeProductos,
@@ -46,6 +47,7 @@ const corte = (cambios: Partial<Corte> = {}): Corte => ({
   estado: 'LIQUIDADO',
   notas: null,
   entrega: { id: 'e1', folio: 'REP000001', numero: 1, nombre: null },
+  rutaCxc: null,
   abonos: [],
   pedidos: 3,
   ...cambios,
@@ -299,5 +301,30 @@ describe('conteo de lo que baja del camión', () => {
   it('lo que no regresa no hay que contarlo, y sin nada que regrese está completo', () => {
     expect(conteoCompleto([producto('caldo', 0)], {})).toBe(true)
     expect(conteoCompleto([], {})).toBe(true)
+  })
+})
+
+describe('folioDelCorte', () => {
+  it('el de reparto', () => {
+    expect(folioDelCorte(corte())).toBe('REP000001')
+  })
+
+  it('el de una ruta de cobranza', () => {
+    const deCobranza = corte({
+      entrega: null,
+      rutaCxc: {
+        id: 'r',
+        folio: 'RCX000001',
+        nombre: null,
+        cobrado: 0,
+        efectivo: 0,
+        transferencia: 0,
+      },
+    })
+    expect(folioDelCorte(deCobranza)).toBe('RCX000001')
+  })
+
+  it('los de jornada entera de antes no tienen', () => {
+    expect(folioDelCorte(corte({ entrega: null }))).toBeNull()
   })
 })

@@ -338,6 +338,13 @@ const routes: RouteRecordRaw[] = [
     },
   },
   {
+    // Una ruta de cobranza: sus cuentas, los abonos y su cierre. Se vuelve a su pestaña.
+    path: '/admin/rutas/cxc/:id',
+    name: 'rutas-cxc',
+    component: () => import('@/views/admin/RutaCxcView.vue'),
+    meta: { seccion: 'rutas', titulo: 'Ruta CXC', volverA: '/admin/rutas?ventana=cxc' },
+  },
+  {
     path: '/admin/pdv',
     name: 'admin-pdv',
     component: () => import('@/views/admin/AdminPdvView.vue'),

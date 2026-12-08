@@ -1023,6 +1023,19 @@ export interface Corte {
    * jornada entera de antes, que no tienen entrega propia ni por tanto folio.
    */
   entrega: { id: string; folio: string; numero: number; nombre: string | null } | null
+  /**
+   * La ruta de cobranza que liquida, con lo cobrado por forma de pago: el
+   * efectivo es lo calculado; la transferencia no la trae el cobrador. `null`
+   * en los cortes de reparto.
+   */
+  rutaCxc: {
+    id: string
+    folio: string
+    nombre: string | null
+    cobrado: number
+    efectivo: number
+    transferencia: number
+  } | null
   abonos: AbonoDelCorte[]
   pedidos: number
 }
@@ -1050,6 +1063,76 @@ export interface ListadoCortes {
 /** Respuesta de `GET /admin/finanzas/cortes/:id`: el corte con lo que salió y lo que baja. */
 export interface DetalleCorte extends DetalleHistorial {
   corte: Corte
+  /** Los abonos de su ruta de cobranza, para cotejarlos. Vacío en un reparto. */
+  cobrosCxc: {
+    pedidoFolio: string
+    clienteNombre: string
+    monto: number
+    metodo: MetodoPago
+    creadoEn: string
+  }[]
+}
+
+// ------------------------------------------------------------------
+// Rutas CXC (rutas de cobranza)
+// ------------------------------------------------------------------
+
+/** Una ruta de cobranza en la lista de Rutas. */
+export interface RutaCxc {
+  id: string
+  /** Folio de cobranza (`RCX000123`). */
+  folio: string
+  nombre: string | null
+  responsable: { id: string; nombre: string }
+  creadoEn: string
+  /** `null` mientras viva. Cerrada se consulta, no se mueve. */
+  cerradaEn: string | null
+  corteId: string | null
+  /** Los que siguen por cobrar en ella. */
+  porCobrar: number
+  /** Lo abonado en ella, sumado por la API. */
+  cobrado: number
+}
+
+export type FiltroRutasCxc = 'abiertas' | 'cerradas'
+
+/** Cómo va un pedido dentro de su ruta. */
+export type EstadoEnRutaCxc = 'POR_COBRAR' | 'COBRADO' | 'PAGADO_EN_TIENDA' | 'NO_COBRADO'
+
+/** Una cuenta por cobrar como la ve el cobrador. */
+export interface PedidoCobranza {
+  id: string
+  folio: string
+  clienteNombre: string
+  clienteTelefono: string
+  direccion: Record<string, unknown> | null
+  cxcDesde: string | null
+  total: number
+  pagadoConBilletera: number
+  /** Todo lo pagado, en la ruta o fuera de ella. */
+  pagado: number
+  /** Lo que debe ahora: es el tope del abono. */
+  saldo: number
+  /** Solo en los de la ruta. */
+  estado: EstadoEnRutaCxc | null
+  /** Solo en los de la ruta: lo que se le abonó en ella. */
+  abonos: { id: string; monto: number; metodo: MetodoPago; nota: string | null; creadoEn: string }[]
+}
+
+/** Respuesta de `GET /admin/rutas/cxc/:id`. */
+export interface DetalleRutaCxc {
+  ruta: RutaCxc
+  /** Si quien pregunta puede registrar abonos y cerrarla. */
+  esResponsable: boolean
+  pedidos: PedidoCobranza[]
+  /** Lo cobrado en la ruta: el efectivo es lo que pide su corte. */
+  cuenta: { cobrado: number; efectivo: number; transferencia: number }
+  /** Cuentas con saldo que no están en otra ruta viva. Vacío si está cerrada. */
+  disponibles: PedidoCobranza[]
+  /** El corte que nació al cerrarla; `null` mientras viva. */
+  corte: Corte | null
+  /** Si el corte es de quien pregunta: solo él corrige lo declarado o entrega lo que debe. */
+  cortePropio: boolean
 }
 
 // ------------------------------------------------------------------

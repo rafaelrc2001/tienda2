@@ -21,7 +21,13 @@ import { useUiStore } from '@/stores/ui'
 import { dinero, fechaDia } from '@/utils/formato'
 import SkeletonList from '@/components/SkeletonList.vue'
 import PestanasFinanzas from './finanzas/PestanasFinanzas.vue'
-import { centavos, esperaDelCorte, faltanteDe, type EsperaDelCorte } from './rutas/liquidacion'
+import {
+  centavos,
+  esperaDelCorte,
+  faltanteDe,
+  folioDelCorte,
+  type EsperaDelCorte,
+} from './rutas/liquidacion'
 import type { Corte, FiltroCortes, ListadoCortes, ListadoCortesDeCaja, TurnoPdv } from '@/api/tipos'
 
 const route = useRoute()
@@ -130,7 +136,7 @@ interface Fila {
 const filas = computed<Fila[]>(() => {
   const deRuta = cortes.value.map<Fila>((corte) => ({
     clave: `ruta-${corte.id}`,
-    folio: corte.entrega?.folio ?? 'Sin folio',
+    folio: folioDelCorte(corte) ?? 'Sin folio',
     enlace: enlaceA(`/admin/finanzas/cortes/${corte.id}`),
     quien: `🛵 ${corte.repartidorNombre}`,
     pedidos: corte.pedidos,

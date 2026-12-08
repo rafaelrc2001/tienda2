@@ -52,6 +52,7 @@ import { FinanzasService } from '../pedidos/finanzas.service';
 import { FlujoPedidosService } from '../pedidos/flujo-pedidos.service';
 import { pagadoDelPedido } from '../pedidos/cxc';
 import { destinoAlAceptar, DestinoDelPedido } from './dinero-del-corte';
+import { cuentaDeRutaCxc } from './rutas-cxc';
 
 const Decimal = Prisma.Decimal;
 
@@ -190,6 +191,19 @@ export interface CorteDto {
    * jornada entera de antes, que no tienen entrega propia ni por tanto folio.
    */
   entrega: { id: string; folio: string; numero: number; nombre: string | null } | null;
+  /**
+   * La ruta de cobranza que liquida, si el corte es de una, con lo cobrado por
+   * forma de pago: el efectivo es lo calculado; la transferencia no la trae el
+   * cobrador. `null` en los cortes de reparto.
+   */
+  rutaCxc: {
+    id: string;
+    folio: string;
+    nombre: string | null;
+    cobrado: number;
+    efectivo: number;
+    transferencia: number;
+  } | null;
   abonos: {
     id: string;
     monto: number;
@@ -205,6 +219,14 @@ export interface CorteDto {
 /** Un corte abierto en Finanzas: con lo que salio en su entrega y lo que baja. */
 export interface DetalleCorteDto extends DetalleHistorialDto {
   corte: CorteDto;
+  /** Los abonos de su ruta de cobranza, para cotejarlos. Vacio en un reparto. */
+  cobrosCxc: {
+    pedidoFolio: string;
+    clienteNombre: string;
+    monto: number;
+    metodo: MetodoPago;
+    creadoEn: string;
+  }[];
 }
 
 /** Las pestanas de Cortes de ruta en Finanzas: una por estatus. */
@@ -237,6 +259,15 @@ const INCLUIR_CORTE = {
     include: { registradoPor: { select: { nombre: true } } },
   },
   entregas: { select: { id: true, folio: true, numero: true, nombre: true }, take: 1 },
+  rutasCxc: {
+    select: {
+      id: true,
+      folio: true,
+      nombre: true,
+      abonos: { select: { monto: true, metodo: true } },
+    },
+    take: 1,
+  },
   _count: { select: { pedidos: true } },
 } satisfies Prisma.CorteInclude;
 
@@ -1290,7 +1321,9 @@ export class CortesService {
    *     suyo y no frena a sus clientes.
    *  2. Los entregados **a credito** que deben algo pasan a cuenta por cobrar
    *     (`cxcDesde`).
-   *  3. El corte queda **cerrado** si el repartidor no debe nada, o
+   *  3. Si el corte es de una ruta de cobranza, sus abonos por transferencia
+   *     dejan cada uno su ingreso de CXC: el efectivo ya entro con el dinero.
+   *  4. El corte queda **cerrado** si el repartidor no debe nada, o
    *     **aceptado** si debe (`estadoTrasAceptar`). De ahi en adelante el
    *     estatus cambia solo, con cada abono que se le acepte.
    *
@@ -1307,6 +1340,7 @@ export class CortesService {
         include: {
           abonos: { select: { monto: true, aceptadoEn: true } },
           entregas: { select: { folio: true }, take: 1 },
+          rutasCxc: { select: { id: true, folio: true }, take: 1 },
         },
       });
       if (!corte) throw new NotFoundException('Corte no encontrado');
@@ -1349,7 +1383,7 @@ export class CortesService {
       });
 
       const ahora = new Date();
-      const reparto = corte.entregas[0]?.folio;
+      const reparto = corte.entregas[0]?.folio ?? corte.rutasCxc[0]?.folio;
       const nota = reparto ? `Entrega ${reparto} aceptada.` : 'Entrega aceptada.';
       let pagados = 0;
       let aCxc = 0;
@@ -1360,6 +1394,28 @@ export class CortesService {
         } else if (destino === DestinoDelPedido.CXC && pedido.cxcDesde === null) {
           await FlujoPedidosService.entrarACxc(tx, pedido.id, ahora);
           aCxc++;
+        }
+      }
+
+      // Ruta de cobranza: sus abonos por transferencia no pasaron por las manos
+      // del cobrador ni por el dinero del corte. Al aceptar la entrega cada uno
+      // deja su renglon en Ingresos, como un pago de CXC.
+      const rutaCxc = corte.rutasCxc[0];
+      if (rutaCxc) {
+        const transferencias = await tx.pagoPedido.findMany({
+          where: { rutaCxcId: rutaCxc.id, metodo: MetodoPago.TRANSFERENCIA },
+          select: { id: true, monto: true, nota: true, pedido: { select: { folio: true } } },
+        });
+        for (const pago of transferencias) {
+          await this.ingresos.registrar(tx, {
+            concepto: ConceptoIngreso.CXC,
+            referencia: pago.pedido.folio,
+            monto: pago.monto,
+            metodo: MetodoPago.TRANSFERENCIA,
+            nota: pago.nota ?? `Ruta ${rutaCxc.folio}.`,
+            registradoPorId: usuario.sub,
+            pagoPedidoId: pago.id,
+          });
         }
       }
 
@@ -1511,7 +1567,29 @@ export class CortesService {
     const salio = corte.entrega
       ? await this.loQueSalio(corte.entrega.id)
       : { pedidos: [], conteo: [] };
-    return { corte, ...salio };
+    const cobros = corte.rutaCxc
+      ? await this.prisma.pagoPedido.findMany({
+          where: { rutaCxcId: corte.rutaCxc.id },
+          orderBy: { creadoEn: 'asc' },
+          select: {
+            monto: true,
+            metodo: true,
+            creadoEn: true,
+            pedido: { select: { folio: true, cliente: { select: { nombre: true } } } },
+          },
+        })
+      : [];
+    return {
+      corte,
+      ...salio,
+      cobrosCxc: cobros.map((c) => ({
+        pedidoFolio: c.pedido.folio,
+        clienteNombre: c.pedido.cliente.nombre,
+        monto: c.monto.toNumber(),
+        metodo: c.metodo,
+        creadoEn: c.creadoEn.toISOString(),
+      })),
+    };
   }
 
   /**
@@ -1547,6 +1625,7 @@ export class CortesService {
         include: {
           abonos: { orderBy: { creadoEn: 'asc' } },
           entregas: { select: { folio: true }, take: 1 },
+          rutasCxc: { select: { folio: true }, take: 1 },
         },
       });
       if (!corte) throw new NotFoundException('Corte no encontrado');
@@ -1554,8 +1633,11 @@ export class CortesService {
       CortesService.exigirOtraPersona(corte, usuario);
 
       const ahora = new Date();
-      // Los cortes de jornada entera, de antes, no tienen entrega ni folio.
-      const referencia = corte.entregas[0]?.folio ?? 'S/F';
+      // Los cortes de jornada entera, de antes, no tienen entrega ni folio. El
+      // de una ruta de cobranza lleva su folio y entra como cobro de CXC.
+      const rutaCxc = corte.rutasCxc[0];
+      const referencia = corte.entregas[0]?.folio ?? rutaCxc?.folio ?? 'S/F';
+      const concepto = rutaCxc ? ConceptoIngreso.CXC : ConceptoIngreso.ENTREGA;
       let montoRecibido = corte.montoRecibido;
       let abonos = corte.abonos;
       let aceptado: Prisma.Decimal;
@@ -1564,7 +1646,7 @@ export class CortesService {
         aceptado = corte.montoDeclarado;
         montoRecibido = corte.montoDeclarado;
         await this.ingresos.registrar(tx, {
-          concepto: ConceptoIngreso.ENTREGA,
+          concepto,
           referencia,
           monto: aceptado,
           metodo: MetodoPago.EFECTIVO,
@@ -1587,7 +1669,7 @@ export class CortesService {
         });
         abonos = corte.abonos.map((a) => (a.id === pendiente.id ? { ...a, aceptadoEn: ahora } : a));
         await this.ingresos.registrar(tx, {
-          concepto: ConceptoIngreso.ENTREGA,
+          concepto,
           referencia,
           monto: aceptado,
           metodo: MetodoPago.EFECTIVO,
@@ -1658,6 +1740,7 @@ export class CortesService {
       estado: corte.estado,
       notas: corte.notas,
       entrega: corte.entregas[0] ?? null,
+      rutaCxc: CortesService.rutaCxcDto(corte.rutasCxc[0]),
       abonos: corte.abonos.map((a) => ({
         id: a.id,
         monto: a.monto.toNumber(),
@@ -1667,6 +1750,22 @@ export class CortesService {
         aceptadoEn: a.aceptadoEn?.toISOString() ?? null,
       })),
       pedidos: corte._count.pedidos,
+    };
+  }
+
+  /** La ruta de cobranza del corte, con lo cobrado por forma de pago. */
+  private static rutaCxcDto(
+    ruta: CorteCompleto['rutasCxc'][number] | undefined,
+  ): CorteDto['rutaCxc'] {
+    if (!ruta) return null;
+    const cuenta = cuentaDeRutaCxc(ruta.abonos);
+    return {
+      id: ruta.id,
+      folio: ruta.folio,
+      nombre: ruta.nombre,
+      cobrado: cuenta.cobrado.toNumber(),
+      efectivo: cuenta.efectivo.toNumber(),
+      transferencia: cuenta.transferencia.toNumber(),
     };
   }
 }

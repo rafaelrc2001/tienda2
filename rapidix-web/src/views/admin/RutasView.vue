@@ -6,6 +6,7 @@
  *  - **Entregas**, durante el reparto: sus viajes y «Crear entrega».
  *  - **Liquidación**, al volver a bodega: el corte de una entrega.
  *  - **Historial**, cualquier día: lo que pasó con cada entrega y lo que debe.
+ *  - **Rutas CXC**: las rutas de cobranza y «Crear Ruta CXC».
  *
  * Los indicadores (entregas, efectivo, devoluciones) no van aquí sino dentro
  * de cada entrega: son de un viaje, no del día. Cada
@@ -22,13 +23,15 @@ import { useRoute, useRouter } from 'vue-router'
 import VentanaEntregas from './rutas/VentanaEntregas.vue'
 import VentanaLiquidacion from './rutas/VentanaLiquidacion.vue'
 import VentanaHistorial from './rutas/VentanaHistorial.vue'
+import VentanaRutasCxc from './rutas/VentanaRutasCxc.vue'
 
-type Ventana = 'entregas' | 'liquidacion' | 'historial'
+type Ventana = 'entregas' | 'liquidacion' | 'historial' | 'cxc'
 
 const VENTANAS: { id: Ventana; titulo: string }[] = [
   { id: 'entregas', titulo: 'Entregas' },
   { id: 'liquidacion', titulo: 'Liquidación' },
   { id: 'historial', titulo: 'Historial' },
+  { id: 'cxc', titulo: 'Rutas CXC' },
 ]
 
 const route = useRoute()
@@ -73,7 +76,8 @@ function abrir(id: Ventana): void {
     <div :id="`ventana-${ventana}`" role="tabpanel">
       <VentanaEntregas v-if="ventana === 'entregas'" :key="`entregas-${vuelta}`" />
       <VentanaLiquidacion v-else-if="ventana === 'liquidacion'" :key="`liquidacion-${vuelta}`" />
-      <VentanaHistorial v-else :key="`historial-${vuelta}`" />
+      <VentanaHistorial v-else-if="ventana === 'historial'" :key="`historial-${vuelta}`" />
+      <VentanaRutasCxc v-else :key="`cxc-${vuelta}`" />
     </div>
   </div>
 </template>
