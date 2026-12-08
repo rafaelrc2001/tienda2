@@ -107,12 +107,33 @@ describe('bloqueoDeFacturacion', () => {
     for (const estadoPago of [
       EstadoPago.PAGO_PENDIENTE,
       EstadoPago.RETENER,
-      EstadoPago.CREDITO,
       EstadoPago.REEMBOLSADO,
     ]) {
       expect(bloqueo(estadoPago)).toBe('PEDIDO_SIN_PAGAR');
     }
     expect(bloqueo(EstadoPago.CANCELADO)).toBe('PEDIDO_CANCELADO');
+  });
+
+  it('a credito se factura en cuanto se entrega, aunque no se haya pagado', () => {
+    expect(bloqueo(EstadoPago.CREDITO, 0, EstadoPedido.ENTREGADO)).toBeNull();
+    // Lo pagado con el monedero tampoco se factura a credito.
+    expect(bloqueo(EstadoPago.CREDITO, 40, EstadoPedido.ENTREGADO)).toBeNull();
+  });
+
+  it('a credito sin entregar todavia no se factura', () => {
+    for (const estado of [
+      EstadoPedido.CONFIRMADO,
+      EstadoPedido.EN_PREPARACION,
+      EstadoPedido.PREPARADO,
+      EstadoPedido.LISTO_PARA_ENTREGA,
+      EstadoPedido.RECOLECTADO,
+      EstadoPedido.EN_RUTA,
+    ]) {
+      expect(bloqueo(EstadoPago.CREDITO, 0, estado)).toBe('CREDITO_SIN_ENTREGAR');
+    }
+    expect(bloqueo(EstadoPago.CREDITO, 0, EstadoPedido.PENDIENTE_ENTREGA)).toBe(
+      'PENDIENTE_DE_ENTREGA',
+    );
   });
 });
 

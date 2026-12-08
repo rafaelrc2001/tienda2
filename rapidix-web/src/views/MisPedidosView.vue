@@ -307,7 +307,7 @@ async function descargarXml(pedido: Pedido): Promise<void> {
                   Monedero electrónico por acreditar: {{ dinero(pedido.cashbackGenerado) }} al
                   quedar pagado
                 </p>
-                <!-- Facturar lo decide la API (`facturable`): pagado y sin CFDI. -->
+                <!-- Facturar lo decide la API (`facturable`): pagado, o a crédito y entregado, y sin CFDI. -->
                 <div v-if="pedido.factura" class="factura">
                   <p class="factura-estado">
                     ✓ Facturado
