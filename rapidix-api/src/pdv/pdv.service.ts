@@ -207,6 +207,8 @@ export interface CorreccionPdvDto {
   metodoPago: MetodoPago;
   /** Lo que pago con su monedero. */
   usarBilletera: number;
+  /** La casilla "Requiere factura" del pedido: la caja la abre como estaba. */
+  requiereFactura: boolean;
 }
 
 const INCLUIR_TURNO = {
@@ -914,6 +916,7 @@ export class PdvService {
           metodoEntrega === MetodoEntrega.DOMICILIO
             ? await this.direccionDelPerfil(dto.clienteId)
             : undefined,
+        requiereFactura: dto.requiereFactura,
       },
       { turnoId, tiendaId: turno.tiendaId, cajero: actorDe(usuario), sinInventario },
     );
@@ -1194,6 +1197,7 @@ export class PdvService {
       metodoEntrega: pedido.metodoEntrega,
       metodoPago: pedido.metodoPago,
       usarBilletera: pedido.pagadoConBilletera.toNumber(),
+      requiereFactura: pedido.requiereFactura,
     };
   }
 
@@ -1265,6 +1269,8 @@ export class PdvService {
             usarBilletera: dto.usarBilletera,
             metodoEntrega,
             direccion,
+            // El corregido lleva lo que diga la caja ahora: el check se puede cambiar.
+            requiereFactura: dto.requiereFactura,
           },
           {
             turnoId: anterior.turnoId,
@@ -1386,6 +1392,7 @@ export class PdvService {
         estadoPago: true,
         metodoEntrega: true,
         metodoPago: true,
+        requiereFactura: true,
         facturaId: true,
         pagadoConBilletera: true,
         cashbackGenerado: true,
