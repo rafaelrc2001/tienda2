@@ -3,6 +3,7 @@ import { MetodoEntrega, MetodoPago } from '@prisma/client';
 import {
   ArrayMinSize,
   IsArray,
+  IsBoolean,
   IsEnum,
   IsNumber,
   IsOptional,
@@ -112,6 +113,16 @@ export class CrearPedidoPdvDto {
   @IsOptional()
   @IsEnum(MetodoEntrega, { message: 'El método de entrega no es válido' })
   metodoEntrega?: MetodoEntrega;
+
+  /**
+   * La casilla "Requiere factura" de la caja, igual que la del carrito de la
+   * Tienda: queda en el pedido y, con transferencia, decide a que cuenta se le
+   * dijo al cliente que transfiriera (la principal con factura, la secundaria
+   * sin ella). Sin ella, no.
+   */
+  @IsOptional()
+  @IsBoolean({ message: 'Indica si requiere factura' })
+  requiereFactura?: boolean;
 }
 
 /**

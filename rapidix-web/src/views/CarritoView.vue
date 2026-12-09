@@ -13,8 +13,6 @@ import { dinero } from '@/utils/formato'
 import { emojiDeNivel, imagenDeNivel } from '@/utils/medallas'
 import { ErrorApi, http } from '@/api/http'
 import type {
-  Bancarios,
-  BancariosPublicos,
   DireccionEntrega,
   EstadoCashback,
   MetodoEntrega,
@@ -25,6 +23,7 @@ import type {
 } from '@/api/tipos'
 import BloqueDireccionEntrega from '@/components/BloqueDireccionEntrega.vue'
 import DatosTransferencia from '@/components/DatosTransferencia.vue'
+import { usarCuentasTransferencia } from '@/utils/cuentasTransferencia'
 import { direccionInicial, erroresDireccion } from '@/utils/direccion'
 import HorarioTiendaModal from '@/components/HorarioTiendaModal.vue'
 
@@ -41,10 +40,9 @@ const cashbackBilleteraHecho = ref<number | null>(null)
 const aceptaTerminos = ref(true)
 /**
  * Las dos cuentas para transferir, pedidas la primera vez que se elige ese
- * método: la principal (con factura) y la de sin factura, ya resuelta por la API.
+ * método, y cuál toca según «Requiero factura». La regla es la misma del PDV.
  */
-const bancarios = ref<BancariosPublicos | null>(null)
-const cargandoBancarios = ref(false)
+const { cargar: cargarBancarios, cuentaPara } = usarCuentasTransferencia()
 
 const previsualizacion = computed(() => carrito.previsualizacion)
 const pago = computed(() => previsualizacion.value?.pago ?? null)
@@ -275,40 +273,6 @@ function elegirEntrega(entrega: MetodoEntrega): void {
   carrito.fijarEntrega(entrega)
   proponerUnicaTienda()
   recalcular()
-}
-
-/**
- * Los datos bancarios salen de la configuración del negocio. Se piden una vez:
- * si fallan, el bloque lo dice y al confirmar se vuelve a intentar.
- */
-async function cargarBancarios(): Promise<void> {
-  if (bancarios.value || cargandoBancarios.value) return
-  cargandoBancarios.value = true
-  try {
-    const c = await http.get<BancariosPublicos>('/configuracion')
-    bancarios.value = {
-      datosBancarios: c.datosBancarios,
-      // Una API anterior a la cuenta secundaria no la manda: se usa la principal.
-      datosBancariosSinFactura: c.datosBancariosSinFactura ?? c.datosBancarios,
-    }
-  } catch {
-    bancarios.value = null
-  } finally {
-    cargandoBancarios.value = false
-  }
-}
-
-/**
- * La cuenta a la que se transfiere: la principal si pidió factura, la
- * secundaria si no. `null` si no hay datos o no sirven: el número de cuenta
- * no se muestra al cliente, así que sin tarjeta ni CLABE no hay cómo pagar.
- */
-function cuentaPara(requiereFactura: boolean): Bancarios | null {
-  if (!bancarios.value) return null
-  const cuenta = requiereFactura
-    ? bancarios.value.datosBancarios
-    : bancarios.value.datosBancariosSinFactura
-  return cuenta.clabe || cuenta.numeroTarjeta ? cuenta : null
 }
 
 /**

@@ -40,7 +40,9 @@ import { ErrorApi, http } from '@/api/http'
 import { useUiStore } from '@/stores/ui'
 import { dinero, salioDelMostrador, textoPendientes } from '@/utils/formato'
 import { filtrarPorTexto } from '@/utils/busqueda'
+import { usarCuentasTransferencia } from '@/utils/cuentasTransferencia'
 import ComprobanteWhatsApp from '@/components/ComprobanteWhatsApp.vue'
+import DatosTransferencia from '@/components/DatosTransferencia.vue'
 import PanelUltimoPedido from '@/components/tienda/PanelUltimoPedido.vue'
 import type {
   CatalogoPdv,
@@ -114,6 +116,11 @@ const plegado = ref(false)
 const cantidades = ref<Record<string, number>>({})
 const metodoEntrega = ref<MetodoEntrega>('TIENDA')
 const metodoPago = ref<MetodoPago>('EFECTIVO')
+/**
+ * «Requiere factura», como el del carrito de la Tienda: nace apagado, queda en
+ * el pedido y con transferencia decide la cuenta que se le dicta al cliente.
+ */
+const requiereFactura = ref(false)
 const pagoCon = ref('')
 const usarBilletera = ref(false)
 /** Cuánto se descuenta de la billetera. Vacío es «todo lo que quepa en el total». */
@@ -211,6 +218,17 @@ const puedeConfirmar = computed(
 
 /** Queda algo por cobrar en efectivo o por transferencia: la billetera no lo cubrió todo. */
 const hayQueCobrar = computed(() => previa.value !== null && previa.value.aPagar > 0)
+
+/**
+ * Las cuentas para transferir, con la misma regla que el carrito de la Tienda
+ * (`cuentasTransferencia.ts`): la principal con factura, la secundaria sin
+ * ella. Se piden la primera vez que se elige transferencia.
+ */
+const cuentas = usarCuentasTransferencia()
+const cuentaTransferencia = computed(() => cuentas.cuentaPara(requiereFactura.value))
+watch(metodoPago, (metodo) => {
+  if (metodo === 'TRANSFERENCIA') void cuentas.cargar()
+})
 
 /** Tiene crédito (el check de su ficha) y queda algo por cobrar: pagar le es opcional. */
 const conCredito = computed(() => hayQueCobrar.value && cliente.value?.credito === true)
@@ -836,6 +854,7 @@ async function confirmar(): Promise<void> {
     ...(metodoPago.value === 'EFECTIVO' && pagoCon.value && { pagoCon: Number(pagoCon.value) }),
     // Lo que la API dijo que cabía, no el saldo entero: de más, el pedido se rechaza.
     ...(previa.value.billetera > 0 && { usarBilletera: previa.value.billetera }),
+    requiereFactura: requiereFactura.value,
   }
   try {
     if (props.correccion) {
@@ -879,6 +898,7 @@ async function cargarCorreccion(datos: CorreccionPdv): Promise<void> {
   cantidades.value = Object.fromEntries(datos.items.map((i) => [i.productoId, i.cantidad]))
   metodoEntrega.value = datos.metodoEntrega
   metodoPago.value = datos.metodoPago
+  requiereFactura.value = datos.requiereFactura
   if (datos.usarBilletera > 0) {
     usarBilletera.value = true
     montoBilletera.value = String(datos.usarBilletera)
@@ -969,6 +989,7 @@ function limpiar(): void {
   cantidades.value = {}
   metodoEntrega.value = 'TIENDA'
   metodoPago.value = 'EFECTIVO'
+  requiereFactura.value = false
   pagoCon.value = ''
   usarBilletera.value = false
   montoBilletera.value = ''
@@ -1546,7 +1567,16 @@ function limpiar(): void {
 
         <div class="resumen-mitad">
           <template v-if="items.length > 0">
-            <p class="subtitulo primero">¿Cómo va a pagar?</p>
+            <!--
+              Antes de la pregunta del pago, como en el carrito de la Tienda.
+              Queda en el pedido y, con transferencia, decide la cuenta que se
+              le dicta: la principal con factura, la secundaria sin ella.
+            -->
+            <label class="opcion">
+              <input v-model="requiereFactura" type="checkbox" :disabled="bloqueada" />
+              Requiere factura
+            </label>
+            <p class="subtitulo">¿Cómo va a pagar?</p>
             <!-- Siempre a la vista: sin saldo se ve apagada, no desaparece. -->
             <label class="opcion" :class="{ apagada: !cliente || cliente.saldoBilletera <= 0 }">
               <input
@@ -1636,6 +1666,22 @@ function limpiar(): void {
               />
               Transferencia electrónica
             </label>
+            <!-- La cuenta que se le dicta al cliente, según «Requiere factura». -->
+            <div v-if="metodoPago === 'TRANSFERENCIA' && hayQueCobrar" class="zona-captura">
+              <p class="form-label">
+                Que transfiera a la cuenta {{ requiereFactura ? 'con factura' : 'sin factura' }}
+              </p>
+              <DatosTransferencia
+                v-if="cuentaTransferencia"
+                :cuenta="cuentaTransferencia"
+                :monto="previa?.aPagar ?? null"
+              />
+              <p v-else-if="cuentas.cargando.value" class="nota-pago">Cargando la cuenta…</p>
+              <p v-else class="nota-pago">
+                No hay cuenta con tarjeta ni CLABE para transferir: configúrala en Administrador →
+                Configuración → Banco.
+              </p>
+            </div>
 
             <!-- El monto que no alcanza ya se dice en grande como «Falta». -->
             <p v-if="previa?.pago.errorPago && previa.pago.falta == null" class="form-error">

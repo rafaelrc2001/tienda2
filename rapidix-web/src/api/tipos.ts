@@ -2250,6 +2250,8 @@ export interface CorreccionPdv {
   metodoPago: MetodoPago
   /** Lo que pagó con su monedero. */
   usarBilletera: number
+  /** «Requiere factura» del pedido: la caja lo abre como estaba. */
+  requiereFactura: boolean
 }
 
 /** Una fila del inventario de una tienda. */
