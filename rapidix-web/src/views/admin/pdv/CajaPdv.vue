@@ -1668,9 +1668,6 @@ function limpiar(): void {
             </label>
             <!-- La cuenta que se le dicta al cliente, según «Requiere factura». -->
             <div v-if="metodoPago === 'TRANSFERENCIA' && hayQueCobrar" class="zona-captura">
-              <p class="form-label">
-                Que transfiera a la cuenta {{ requiereFactura ? 'con factura' : 'sin factura' }}
-              </p>
               <DatosTransferencia
                 v-if="cuentaTransferencia"
                 :cuenta="cuentaTransferencia"
