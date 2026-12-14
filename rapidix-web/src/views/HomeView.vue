@@ -2,10 +2,9 @@
 /**
  * Home del cliente (Word 4.1).
  *
- * Porta la pantalla del mockup: logo, foto de portada con su insignia,
- * saludo, botón de pedir, las tres categorías que llevan al Recetario ya
- * filtrado y la tira "Para ti hoy". Lo que el mockup simulaba con datos
- * locales aquí sale de la API.
+ * Saludo, el logo «Tu tiempo vale más», los servicios de «¿Qué te está
+ * quitando tiempo hoy?» y la tira "Para ti hoy". Lo que el mockup simulaba con
+ * datos locales aquí sale de la API.
  */
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
@@ -23,11 +22,21 @@ const pausada = ref<RecetaPausada | null>(null)
 const cargandoPausada = ref(true)
 const quitando = ref(false)
 
-const CATEGORIAS = [
-  { clave: 'desayuno', emoji: '🥞', etiqueta: 'Desayuno' },
-  { clave: 'comida', emoji: '🍗', etiqueta: 'Comida' },
-  { clave: 'cena', emoji: '☕', etiqueta: 'Cena' },
-] as const
+/**
+ * Servicios de «¿Qué te está quitando tiempo hoy?». Solo la tienda existe hoy:
+ * los que no tienen `ruta` se muestran igual, para que el cliente sepa lo que
+ * viene, y al tocarlos avisan que llegan pronto en vez de llevar a ningún lado.
+ */
+const SERVICIOS: { clave: string; emoji: string; etiqueta: string; ruta?: string }[] = [
+  { clave: 'tienda', emoji: '🛍️', etiqueta: 'Tienda y Súper', ruta: '/tienda' },
+  { clave: 'recargas', emoji: '👛', etiqueta: 'Recargas y Saldo' },
+  { clave: 'servicios', emoji: '🧾', etiqueta: 'Pago de Servicios' },
+  { clave: 'tramites', emoji: '📋', etiqueta: 'Trámites y Gestiones' },
+  { clave: 'mandados', emoji: '🛵', etiqueta: 'Mandados' },
+]
+
+/** El servicio sin pantalla que el cliente tocó, para decirle que viene pronto. */
+const proximamente = ref<string | null>(null)
 
 /** Cupones vigentes del cliente, para la tira "Para ti hoy". */
 const cupones = ref<MiCupon[]>([])
@@ -101,35 +110,31 @@ async function cancelarPausa(): Promise<void> {
   }
 }
 
-/** Las tres categorías llevan al Recetario ya filtrado, como en el mockup. */
-function irAlRecetario(categoria: string): void {
-  void router.push({ path: '/recetario', query: { categoria } })
+function abrirServicio(servicio: (typeof SERVICIOS)[number]): void {
+  if (servicio.ruta) {
+    void router.push(servicio.ruta)
+    return
+  }
+  proximamente.value = servicio.etiqueta
 }
 </script>
 
 <template>
   <div class="home">
-    <header class="home-hero-header">
-      <div class="logo-wrap">
-        <div class="logo-bowl">
-          <svg viewBox="0 0 24 24" fill="none">
-            <path
-              d="M4 12h16M14 8l4 4-4 4"
-              stroke="#FFFFFF"
-              stroke-width="2.4"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            />
-          </svg>
-        </div>
-        <div class="logo-text">RAPIDIX</div>
-      </div>
-    </header>
-
-    <div class="hero-photo-wrap">
-      <div class="hero-photo"><span class="plate">🍽️</span></div>
-      <div class="hero-badge">TU COMIDA CASERA</div>
+    <div class="greeting-row">
+      <span class="greeting-hola">Hola, {{ auth.usuario?.nombre ?? 'qué gusto verte' }}</span>
     </div>
+
+    <!-- Logo de marca: corazón con la flecha que sube, el nombre y el lema. -->
+    <header class="marca">
+      <img
+        class="marca-logo"
+        src="/icono_nuevo.jpeg"
+        alt="Rapidix, tu tiempo vale más"
+        width="1024"
+        height="1024"
+      />
+    </header>
 
     <!-- Banner de la receta en pausa: solo puede haber una a la vez. -->
     <div v-if="cargandoPausada" class="banner-skeleton" aria-hidden="true" />
@@ -152,27 +157,24 @@ function irAlRecetario(categoria: string): void {
       </div>
     </div>
 
-    <div class="greeting-row">
-      <span class="greeting-hola">Hola, {{ auth.usuario?.nombre ?? 'qué gusto verte' }}</span>
-    </div>
-
-    <div class="order-btn-wrap">
-      <RouterLink to="/tienda" class="order-btn">Realizar Pedido</RouterLink>
-    </div>
-
-    <p class="o-quieres">¿O quieres que te ayude con:?</p>
-    <div class="cat-grid">
-      <button
-        v-for="categoria in CATEGORIAS"
-        :key="categoria.clave"
-        type="button"
-        class="cat-item"
-        @click="irAlRecetario(categoria.clave)"
-      >
-        <span class="cat-icon-circle">{{ categoria.emoji }}</span>
-        <span class="cat-label">{{ categoria.etiqueta }}</span>
-      </button>
-    </div>
+    <section class="servicios">
+      <p class="servicios-pregunta">¿Qué te está quitando tiempo hoy?</p>
+      <div class="servicios-grid">
+        <button
+          v-for="servicio in SERVICIOS"
+          :key="servicio.clave"
+          type="button"
+          class="servicio"
+          @click="abrirServicio(servicio)"
+        >
+          <span class="servicio-icono" aria-hidden="true">{{ servicio.emoji }}</span>
+          <span class="servicio-etiqueta">{{ servicio.etiqueta }}</span>
+        </button>
+      </div>
+      <p v-if="proximamente" class="servicios-pronto" role="status">
+        {{ proximamente }} llega muy pronto a Rapidix.
+      </p>
+    </section>
 
     <h2 class="section-title"><span class="accent-bar" />Para ti hoy</h2>
 
@@ -205,80 +207,22 @@ function irAlRecetario(categoria: string): void {
 </template>
 
 <style scoped>
-.home-hero-header {
-  background: var(--cream-2);
-  padding: 6px 0 18px;
-  text-align: center;
-}
-
-.logo-wrap {
+.marca {
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  margin-top: 4px;
-}
-
-.logo-bowl {
-  width: 78px;
-  height: 52px;
-  background: var(--terracotta);
-  border-radius: 0 0 40px 40px;
-  display: flex;
-  align-items: center;
   justify-content: center;
+  margin: 4px 18px 0;
 }
 
-.logo-bowl svg {
-  width: 38px;
-  height: 38px;
-}
-
-.logo-text {
-  font-family: var(--font-heading);
-  font-weight: 800;
-  font-size: 26px;
-  color: var(--terracotta);
-  letter-spacing: 0.03em;
-  margin-top: 6px;
-}
-
-.hero-photo-wrap {
-  margin: 14px 18px 0;
-  border-radius: 18px;
-  overflow: hidden;
-  position: relative;
-  box-shadow: var(--shadow);
-}
-
-.hero-photo {
-  height: 180px;
-  width: 100%;
-  background: linear-gradient(160deg, #f5f5f5, #ebebeb 60%, #d6d6d6);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.hero-photo .plate {
-  font-size: 80px;
-  filter: drop-shadow(0 8px 10px rgba(0, 0, 0, 0.15));
-}
-
-.hero-badge {
-  position: absolute;
-  left: 50%;
-  bottom: 12px;
-  transform: translateX(-50%);
-  background: var(--gold);
-  border: 2px solid var(--ink);
-  border-radius: 12px;
-  padding: 7px 18px;
-  font-family: var(--font-heading);
-  font-weight: 800;
-  font-size: 13px;
-  color: var(--ink);
-  letter-spacing: 0.02em;
-  white-space: nowrap;
+/*
+ * El JPEG trae fondo blanco: `multiply` lo funde con el gris de la pantalla
+ * para que no se vea un cuadro blanco. Funciona igual en Safari y Android.
+ */
+.marca-logo {
+  display: block;
+  width: 240px;
+  max-width: 70%;
+  height: auto;
+  mix-blend-mode: multiply;
 }
 
 .banner-skeleton {
@@ -359,7 +303,7 @@ function irAlRecetario(categoria: string): void {
   display: flex;
   align-items: baseline;
   gap: 8px;
-  margin: 20px 18px 4px;
+  margin: 14px 18px 0;
 }
 
 .greeting-hola {
@@ -370,74 +314,72 @@ function irAlRecetario(categoria: string): void {
   font-size: 19px;
 }
 
-.order-btn-wrap {
-  margin: 12px 18px 18px;
+/* Panel gris con las cinco tarjetas blancas de servicios en una fila. */
+.servicios {
+  margin: 18px 12px 14px;
+  padding: 14px 8px 12px;
+  background: var(--cream-2);
+  border-radius: 18px;
 }
 
-.order-btn {
-  display: block;
-  width: 100%;
-  background: linear-gradient(180deg, #ff9800, #f57c00);
-  color: var(--white);
-  border: none;
-  border-radius: 16px;
-  padding: 13px;
+.servicios-pregunta {
   font-family: var(--font-heading);
-  font-weight: 700;
-  font-size: 14px;
-  box-shadow: 0 6px 14px rgba(245, 124, 0, 0.3);
-  cursor: pointer;
-  text-align: center;
-  text-decoration: none;
-}
-
-.o-quieres {
-  font-family: var(--font-heading);
-  font-weight: 700;
-  font-size: 13px;
-  margin: 16px 18px 8px;
+  font-weight: 500;
+  font-size: 15px;
   color: var(--ink);
+  text-align: center;
+  margin: 0 0 12px;
 }
 
-.cat-grid {
-  display: flex;
-  justify-content: space-around;
-  margin: 16px 10px 8px;
+.servicios-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
 }
 
-.cat-item {
+.servicio {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
-  cursor: pointer;
+  gap: 6px;
+  padding: 0;
   background: none;
   border: none;
-  width: 100px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
 }
 
-.cat-icon-circle {
-  width: 52px;
-  height: 52px;
-  border-radius: 50%;
+.servicio-icono {
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 14px;
   background: var(--white);
-  box-shadow: var(--shadow);
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.1);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 22px;
+  font-size: 30px;
   transition: transform 0.15s ease;
 }
 
-.cat-item:active .cat-icon-circle {
-  transform: scale(0.92);
+.servicio:active .servicio-icono {
+  transform: scale(0.93);
 }
 
-.cat-label {
+.servicio-etiqueta {
   font-family: var(--font-heading);
-  font-weight: 600;
+  font-weight: 500;
   font-size: 11.5px;
+  line-height: 1.25;
   color: var(--ink);
+  text-align: center;
+}
+
+.servicios-pronto {
+  margin: 10px 4px 0;
+  font-size: 12px;
+  color: var(--muted);
+  text-align: center;
 }
 
 .promo-strip {
