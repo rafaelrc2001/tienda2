@@ -13,6 +13,11 @@ import { useAuthStore } from '@/stores/auth'
 import { useDestacadosStore } from '@/stores/destacados'
 import { dinero } from '@/utils/formato'
 import type { MiCupon, RecetaPausada } from '@/api/tipos'
+import iconoTienda from '@/assets/servicios/tienda.svg'
+import iconoRecargas from '@/assets/servicios/recargas.svg'
+import iconoServicios from '@/assets/servicios/servicios.svg'
+import iconoTramites from '@/assets/servicios/tramites.svg'
+import iconoMandados from '@/assets/servicios/mandados.svg'
 
 const auth = useAuthStore()
 const destacados = useDestacadosStore()
@@ -26,13 +31,17 @@ const quitando = ref(false)
  * Servicios de «¿Qué te está quitando tiempo hoy?». Solo la tienda existe hoy:
  * los que no tienen `ruta` se muestran igual, para que el cliente sepa lo que
  * viene, y al tocarlos avisan que llegan pronto en vez de llevar a ningún lado.
+ *
+ * Los iconos son ilustraciones SVG propias y no emojis: el emoji cambia de
+ * dibujo entre iPhone, Android y Windows, y no hay ninguno de bolsa del súper
+ * con verduras, certificado o repartidor.
  */
-const SERVICIOS: { clave: string; emoji: string; etiqueta: string; ruta?: string }[] = [
-  { clave: 'tienda', emoji: '🛍️', etiqueta: 'Tienda y Súper', ruta: '/tienda' },
-  { clave: 'recargas', emoji: '👛', etiqueta: 'Recargas y Saldo' },
-  { clave: 'servicios', emoji: '🧾', etiqueta: 'Pago de Servicios' },
-  { clave: 'tramites', emoji: '📋', etiqueta: 'Trámites y Gestiones' },
-  { clave: 'mandados', emoji: '🛵', etiqueta: 'Mandados' },
+const SERVICIOS: { clave: string; icono: string; etiqueta: string; ruta?: string }[] = [
+  { clave: 'tienda', icono: iconoTienda, etiqueta: 'Tienda y Súper', ruta: '/tienda' },
+  { clave: 'recargas', icono: iconoRecargas, etiqueta: 'Recargas y Saldo' },
+  { clave: 'servicios', icono: iconoServicios, etiqueta: 'Pago de Servicios' },
+  { clave: 'tramites', icono: iconoTramites, etiqueta: 'Trámites y Gestiones' },
+  { clave: 'mandados', icono: iconoMandados, etiqueta: 'Envíos y mandados' },
 ]
 
 /** El servicio sin pantalla que el cliente tocó, para decirle que viene pronto. */
@@ -129,7 +138,7 @@ function abrirServicio(servicio: (typeof SERVICIOS)[number]): void {
     <header class="marca">
       <img
         class="marca-logo"
-        src="/icono_nuevo.jpeg"
+        src="/icono_nuevo_sistema.jpeg"
         alt="Rapidix, tu tiempo vale más"
         width="1024"
         height="1024"
@@ -167,7 +176,9 @@ function abrirServicio(servicio: (typeof SERVICIOS)[number]): void {
           class="servicio"
           @click="abrirServicio(servicio)"
         >
-          <span class="servicio-icono" aria-hidden="true">{{ servicio.emoji }}</span>
+          <span class="servicio-icono" aria-hidden="true">
+            <img :src="servicio.icono" alt="" />
+          </span>
           <span class="servicio-etiqueta">{{ servicio.etiqueta }}</span>
         </button>
       </div>
@@ -358,8 +369,13 @@ function abrirServicio(servicio: (typeof SERVICIOS)[number]): void {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 30px;
   transition: transform 0.15s ease;
+}
+
+.servicio-icono img {
+  display: block;
+  width: 72%;
+  height: 72%;
 }
 
 .servicio:active .servicio-icono {

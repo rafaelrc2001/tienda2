@@ -28,7 +28,10 @@ const route = useRoute()
  * seguir llevando el menú de abajo como el resto de la app.
  */
 const sinMarco = computed(() => route.meta.pantallaCompleta === true)
-const titulo = computed(() => (route.meta.titulo as string | undefined) ?? 'Rapidix')
+// Sin título el layout no pinta la barra superior: así se quita en `sinBarra`.
+const titulo = computed(() =>
+  route.meta.sinBarra ? '' : ((route.meta.titulo as string | undefined) ?? 'Rapidix'),
+)
 const volverA = computed(() => (route.meta.volverA as string | undefined) ?? '')
 const enAdmin = computed(() => route.path.startsWith('/admin'))
 const variante = computed<'cliente' | 'admin'>(() => (enAdmin.value ? 'admin' : 'cliente'))
