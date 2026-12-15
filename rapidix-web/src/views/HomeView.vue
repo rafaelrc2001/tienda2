@@ -28,7 +28,7 @@ const cargandoPausada = ref(true)
 const quitando = ref(false)
 
 /**
- * Servicios de «¿Qué te está quitando tiempo hoy?». Solo la tienda existe hoy:
+ * Servicios de «¿Qué te está quitando tiempo hoy?». Solo la tienda y los envíos existen hoy:
  * los que no tienen `ruta` se muestran igual, para que el cliente sepa lo que
  * viene, y al tocarlos avisan que llegan pronto en vez de llevar a ningún lado.
  *
@@ -41,7 +41,7 @@ const SERVICIOS: { clave: string; icono: string; etiqueta: string; ruta?: string
   { clave: 'recargas', icono: iconoRecargas, etiqueta: 'Recargas y Saldo' },
   { clave: 'servicios', icono: iconoServicios, etiqueta: 'Pago de Servicios' },
   { clave: 'tramites', icono: iconoTramites, etiqueta: 'Trámites y Gestiones' },
-  { clave: 'mandados', icono: iconoMandados, etiqueta: 'Envíos y mandados' },
+  { clave: 'mandados', icono: iconoMandados, etiqueta: 'Envíos y mandados', ruta: '/envios' },
 ]
 
 /** El servicio sin pantalla que el cliente tocó, para decirle que viene pronto. */

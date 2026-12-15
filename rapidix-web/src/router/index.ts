@@ -86,6 +86,13 @@ const routes: RouteRecordRaw[] = [
     meta: { publica: true, soloCliente: true, titulo: 'Tienda' },
   },
   {
+    // Cotizador de envíos y mandados: se pide por WhatsApp, aún sin pedidos en la API.
+    path: '/envios',
+    name: 'envios',
+    component: () => import('@/views/EnviosView.vue'),
+    meta: { soloCliente: true, titulo: 'Mandados y envíos', volverA: '/' },
+  },
+  {
     path: '/carrito',
     name: 'carrito',
     component: () => import('@/views/CarritoView.vue'),
