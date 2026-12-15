@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="bolsa" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffa53d"/>
+      <stop offset="1" stop-color="#e65100"/>
+    </linearGradient>
+    <linearGradient id="hoja" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8bd35a"/>
+      <stop offset="1" stop-color="#388e3c"/>
+    </linearGradient>
+  </defs>
+  <!-- Pan -->
+  <rect x="34" y="4" width="9" height="26" rx="4.5" transform="rotate(14 38 17)" fill="#e0a458"/>
+  <path d="M36 9l5 1.5M35 14l5 1.5M34 19l5 1.5" stroke="#b9772f" stroke-width="1.6" stroke-linecap="round"/>
+  <!-- Zanahoria -->
+  <path d="M19 30l4-20 4 20z" fill="#ff7a1a"/>
+  <path d="M23 10c-2-3-5-4-7-3 2 1 4 2 5 4M23 10c1-4 4-5 6-5-1 2-3 3-4 5" fill="#4caf50"/>
+  <!-- Lechuga -->
+  <path d="M12 30c-2-6 1-11 6-11 1-4 7-5 9-1 4-2 9 1 8 6 3 1 4 4 3 6z" fill="url(#hoja)"/>
+  <path d="M18 22c2 2 3 5 3 8M27 19c0 4-1 7-2 11" stroke="#2e7d32" stroke-width="1.2" fill="none" stroke-linecap="round"/>
+  <!-- Jitomate -->
+  <circle cx="45" cy="26" r="6.5" fill="#e53935"/>
+  <circle cx="43" cy="24" r="1.8" fill="#fff" opacity=".45"/>
+  <path d="M42 20.5l3 1.5 3-1.5-3 3z" fill="#388e3c"/>
+  <!-- Bolsa -->
+  <path d="M9 28h46l-3 30a3 3 0 0 1-3 3H15a3 3 0 0 1-3-3z" fill="url(#bolsa)"/>
+  <path d="M9 28h46l-.4 4H9.4z" fill="#c64400" opacity=".35"/>
+  <path d="M22 37a10 7 0 0 0 20 0" stroke="#fff" stroke-width="2.6" fill="none" stroke-linecap="round"/>
+  <circle cx="22" cy="36" r="1.8" fill="#fff"/>
+  <circle cx="42" cy="36" r="1.8" fill="#fff"/>
+  <path d="M15 31v26" stroke="#fff" stroke-width="2" opacity=".25" stroke-linecap="round"/>
+</svg>

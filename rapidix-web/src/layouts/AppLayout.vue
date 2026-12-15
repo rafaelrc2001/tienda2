@@ -150,7 +150,11 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="app-frame" :class="`is-${variante}`">
-    <div class="app-column" :style="{ '--alto-nav': `${altoNav}px` }">
+    <div
+      class="app-column"
+      :class="{ 'sin-barra': !titulo }"
+      :style="{ '--alto-nav': `${altoNav}px` }"
+    >
       <header v-if="titulo" class="app-topbar">
         <!-- La salida gana a la hamburguesa: en estas pantallas se viene a hacer una cosa y volver. -->
         <RouterLink v-if="volverA" :to="volverA" class="volver-btn">
@@ -254,6 +258,11 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
   height: env(safe-area-inset-top, 0px);
   background: var(--orange);
+}
+
+/* Sin cabezal debajo, la franja naranja quedaría suelta: toma el fondo de la pantalla. */
+.app-column.sin-barra::before {
+  background: var(--cream);
 }
 
 .is-admin .app-column {

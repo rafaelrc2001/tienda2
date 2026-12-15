@@ -21,6 +21,12 @@ declare module 'vue-router' {
     /** Título de la barra superior. */
     titulo?: string
     /**
+     * Pantalla sin la barra naranja de arriba. El Home ya lleva el logo grande
+     * de la marca: repetir «Rapidix» en una barra encima sobraba. El menú y el
+     * carrito siguen en la barra de las demás pantallas (Tienda, Recetario…).
+     */
+    sinBarra?: boolean
+    /**
      * Pantalla con salida propia: en vez de la hamburguesa, la barra superior
      * pinta «Regresar» y lleva a esta ruta. El carrito vuelve a la Tienda, que
      * es de donde se llega a él.
@@ -66,7 +72,7 @@ const routes: RouteRecordRaw[] = [
     path: '/',
     name: 'home',
     component: () => import('@/views/HomeView.vue'),
-    meta: { soloCliente: true, titulo: 'Rapidix' },
+    meta: { soloCliente: true, titulo: 'Rapidix', sinBarra: true },
   },
   {
     /**
