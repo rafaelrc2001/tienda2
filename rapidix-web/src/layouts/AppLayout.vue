@@ -17,6 +17,11 @@ withDefaults(
   defineProps<{
     /** Título que se pinta en la barra superior. */
     titulo?: string
+    /**
+     * Pinta la barra pero sin el texto del título: la pantalla ya lleva la
+     * marca en grande (el Home) y solo hacen falta el menú y el carrito.
+     */
+    sinTitulo?: boolean
     /** `cliente` = columna estrecha; `admin` = columna ancha para tablas. */
     variante?: 'cliente' | 'admin'
     /** Oculta la barra inferior (login, detalle a pantalla completa…). */
@@ -37,6 +42,7 @@ withDefaults(
   }>(),
   {
     titulo: '',
+    sinTitulo: false,
     variante: 'cliente',
     sinNav: false,
     conDrawer: true,
@@ -150,11 +156,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="app-frame" :class="`is-${variante}`">
-    <div
-      class="app-column"
-      :class="{ 'sin-barra': !titulo }"
-      :style="{ '--alto-nav': `${altoNav}px` }"
-    >
+    <div class="app-column" :style="{ '--alto-nav': `${altoNav}px` }">
       <header v-if="titulo" class="app-topbar">
         <!-- La salida gana a la hamburguesa: en estas pantallas se viene a hacer una cosa y volver. -->
         <RouterLink v-if="volverA" :to="volverA" class="volver-btn">
@@ -176,7 +178,8 @@ onBeforeUnmount(() => {
         </button>
         <!-- Ocupa el sitio de la hamburguesa para que el título siga centrado. -->
         <span v-else class="hueco-hamburguesa" aria-hidden="true" />
-        <h1 class="topbar-title">{{ titulo }}</h1>
+        <!-- Sin título el h1 se queda vacío: sigue ocupando el centro y empuja el carrito a la derecha. -->
+        <h1 class="topbar-title">{{ sinTitulo ? '' : titulo }}</h1>
 
         <!--
           El extremo derecho, frente a la hamburguesa. Tiene el mismo ancho
@@ -258,11 +261,6 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
   height: env(safe-area-inset-top, 0px);
   background: var(--orange);
-}
-
-/* Sin cabezal debajo, la franja naranja quedaría suelta: toma el fondo de la pantalla. */
-.app-column.sin-barra::before {
-  background: var(--cream);
 }
 
 .is-admin .app-column {
