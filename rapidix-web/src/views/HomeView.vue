@@ -130,20 +130,21 @@ function abrirServicio(servicio: (typeof SERVICIOS)[number]): void {
 
 <template>
   <div class="home">
-    <div class="greeting-row">
-      <span class="greeting-hola">Hola, {{ auth.usuario?.nombre ?? 'qué gusto verte' }}</span>
-    </div>
-
     <!-- Logo de marca: corazón con la flecha que sube, el nombre y el lema. -->
     <header class="marca">
       <img
         class="marca-logo"
         src="/icono_nuevo_sistema.jpeg"
         alt="Rapidix, tu tiempo vale más"
-        width="1024"
-        height="1024"
+        width="824"
+        height="796"
       />
     </header>
+
+    <!-- El saludo va bajo el logo: arriba de todo quedaba despegado del resto. -->
+    <div class="greeting-row">
+      <span class="greeting-hola">Hola, {{ auth.usuario?.nombre ?? 'qué gusto verte' }}</span>
+    </div>
 
     <!-- Banner de la receta en pausa: solo puede haber una a la vez. -->
     <div v-if="cargandoPausada" class="banner-skeleton" aria-hidden="true" />
@@ -221,17 +222,19 @@ function abrirServicio(servicio: (typeof SERVICIOS)[number]): void {
 .marca {
   display: flex;
   justify-content: center;
-  margin: 4px 18px 0;
+  margin: 14px 18px 0;
 }
 
 /*
  * El JPEG trae fondo blanco: `multiply` lo funde con el gris de la pantalla
  * para que no se vea un cuadro blanco. Funciona igual en Safari y Android.
+ * Va recortado al dibujo, sin margen blanco, para que «Para ti hoy» entre en
+ * la primera vista del teléfono.
  */
 .marca-logo {
   display: block;
-  width: 240px;
-  max-width: 70%;
+  width: 170px;
+  max-width: 50%;
   height: auto;
   mix-blend-mode: multiply;
 }
@@ -313,8 +316,9 @@ function abrirServicio(servicio: (typeof SERVICIOS)[number]): void {
 .greeting-row {
   display: flex;
   align-items: baseline;
+  justify-content: center;
   gap: 8px;
-  margin: 14px 18px 0;
+  margin: 10px 18px 0;
 }
 
 .greeting-hola {
@@ -327,7 +331,7 @@ function abrirServicio(servicio: (typeof SERVICIOS)[number]): void {
 
 /* Panel gris con las cinco tarjetas blancas de servicios en una fila. */
 .servicios {
-  margin: 18px 12px 14px;
+  margin: 12px 12px 14px;
   padding: 14px 8px 12px;
   background: var(--cream-2);
   border-radius: 18px;
