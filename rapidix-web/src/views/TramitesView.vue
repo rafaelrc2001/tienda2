@@ -1,14 +1,14 @@
 <script setup lang="ts">
 /**
- * TrÃ¡mites y Gestiones: dos apartados en mosaico.
+ * Trámites y Gestiones: dos apartados en mosaico.
  *
- * - Descarga de Documentos: CURP, REPUVE, recibo CFEâ€¦ Al tocar uno se pide
+ * - Descarga de Documentos: CURP, REPUVE, recibo CFE… Al tocar uno se pide
  *   por WhatsApp; el negocio lo obtiene y se lo manda al cliente.
- * - TrÃ¡mites: cada uno enseÃ±a sus requisitos y termina con el botÃ³n de
- *   WhatsApp Â«Quiero informaciÃ³n sobre el trÃ¡mite â€¦Â».
+ * - Trámites: cada uno enseña sus requisitos y termina con el botón de
+ *   WhatsApp «Quiero información sobre el trámite …».
  *
- * Es un primer esbozo sin API: la lista vive aquÃ­. Si el negocio necesita
- * editarla sin desplegar, habrÃ¡ que moverla a la base y a ConfiguraciÃ³n.
+ * Es un primer esbozo sin API: la lista vive aquí. Si el negocio necesita
+ * editarla sin desplegar, habrá que moverla a la base y a Configuración.
  */
 import { computed, ref } from 'vue'
 import { enlaceAlNegocio } from '@/utils/whatsapp'
@@ -28,61 +28,76 @@ interface Tramite {
 }
 
 const DOCUMENTOS: Documento[] = [
-  { clave: 'curp', icono: 'ðŸªª', nombre: 'CURP', detalle: 'Clave Ãšnica' },
-  { clave: 'repuve', icono: 'ðŸš—', nombre: 'REPUVE', detalle: 'Estatus vehicular' },
-  { clave: 'cfe', icono: 'ðŸ’¡', nombre: 'Recibo CFE', detalle: 'Luz / Electricidad' },
-  { clave: 'sat-csf', icono: 'ðŸ§¾', nombre: 'SAT - CSF', detalle: 'Constancia Fiscal' },
-  { clave: 'extravio', icono: 'ðŸ›¡ï¸', nombre: 'Acta de ExtravÃ­o', detalle: 'FiscalÃ­a' },
-  { clave: 'tenencia', icono: 'ðŸ·ï¸', nombre: 'Tenencia', detalle: 'Adeudo vehicular' },
+  { clave: 'curp', icono: '🪪', nombre: 'CURP', detalle: 'Clave Única' },
+  { clave: 'repuve', icono: '🚗', nombre: 'REPUVE', detalle: 'Estatus vehicular' },
+  { clave: 'cfe', icono: '💡', nombre: 'Recibo CFE', detalle: 'Luz / Electricidad' },
+  { clave: 'sat-csf', icono: '🧾', nombre: 'SAT - CSF', detalle: 'Constancia Fiscal' },
+  { clave: 'extravio', icono: '🛡️', nombre: 'Acta de Extravío', detalle: 'Fiscalía' },
+  { clave: 'tenencia', icono: '🏷️', nombre: 'Tenencia', detalle: 'Adeudo vehicular' },
 ]
 
-/**
- * TrÃ¡mites de ejemplo, tomados del diseÃ±o, mientras llega la lista del Excel
- * del negocio. Los requisitos son los habituales y el negocio debe revisarlos.
- */
+/** Requisitos que piden juntos los trámites de persona moral o con gestor. */
+const REPRESENTANTE = [
+  'Acta constitutiva / decreto institucional',
+  'Poder notarial del representante legal',
+  'Identificación del representante legal',
+  'Carta poder / autorización para gestor',
+]
+
+/** Trámites y requisitos del Excel del negocio, en su mismo orden. */
 const TRAMITES: Tramite[] = [
   {
-    clave: 'licencia',
-    icono: 'ðŸªª',
-    nombre: 'RenovaciÃ³n de Licencia de Conducir',
+    clave: 'tenencia',
+    icono: '🏷️',
+    nombre: 'Descarga y Pago Tenencia',
+    requisitos: ['Placas', '5 últimos dígitos del número de serie'],
+  },
+  {
+    clave: 'alta-nuevo',
+    icono: '🚙',
+    nombre: 'Alta de vehículo nuevo servicio privado',
     requisitos: [
-      'IdentificaciÃ³n oficial (INE)',
-      'Comprobante de domicilio (no mayor a 3 meses)',
-      'Licencia anterior o reporte de pÃ©rdida',
-      'Pago de derechos correspondiente',
+      'Identificación oficial vigente del interesado',
+      'Comprobante de domicilio en Veracruz (máx. 60 días)',
+      'Factura / CFDI o documento de adjudicación',
+      'REPUVE impreso (máx. 24 horas)',
+      'Fotografía del CHIP / Constancia de Inscripción Vehicular',
+      'Constancia de Situación Fiscal (CSF) / Cédula fiscal',
+      ...REPRESENTANTE,
     ],
   },
   {
-    clave: 'placas',
-    icono: 'ðŸš˜',
-    nombre: 'Alta de Placas',
+    clave: 'alta-usado-baja-estatal',
+    icono: '🚗',
+    nombre: 'Alta de vehículo usado con baja estatal de servicio privado',
     requisitos: [
-      'Factura del vehÃ­culo',
-      'IdentificaciÃ³n oficial (INE)',
-      'Comprobante de domicilio (no mayor a 3 meses)',
-      'Pago de derechos correspondiente',
+      'Identificación oficial vigente del interesado',
+      'Comprobante de domicilio en Veracruz (máx. 60 días)',
+      'Factura / CFDI o documento de adjudicación',
+      'Refacturas / cadena de propiedad',
+      'REPUVE impreso (máx. 24 horas)',
+      'Baja estatal previa',
+      'Revisión física / validación VIN y motor',
+      ...REPRESENTANTE,
     ],
   },
   {
-    clave: 'no-antecedentes',
-    icono: 'ðŸ“„',
-    nombre: 'Carta de No Antecedentes',
+    clave: 'alta-otra-entidad',
+    icono: '🚘',
+    nombre: 'Alta de vehículo privado procedente de otra entidad federativa',
     requisitos: [
-      'IdentificaciÃ³n oficial (INE)',
-      'CURP',
-      'Comprobante de domicilio (no mayor a 3 meses)',
-      'Pago de derechos correspondiente',
-    ],
-  },
-  {
-    clave: 'pasaporte',
-    icono: 'ðŸ›‚',
-    nombre: 'Pasaporte Mexicano',
-    requisitos: [
-      'Acta de nacimiento',
-      'IdentificaciÃ³n oficial (INE)',
-      'CURP',
-      'Pago de derechos correspondiente',
+      'Identificación oficial vigente del interesado',
+      'Comprobante de domicilio en Veracruz (máx. 60 días)',
+      'Factura / CFDI o documento de adjudicación',
+      'Refacturas / cadena de propiedad',
+      'REPUVE impreso (máx. 24 horas)',
+      'Baja de placas de otra entidad',
+      'Tarjeta de circulación',
+      'Placas metálicas anteriores',
+      'Comprobante de pago de Tenencia / Derecho de Control Vehicular',
+      'Formato REC-02',
+      'Revisión física / validación VIN y motor',
+      ...REPRESENTANTE,
     ],
   },
 ]
@@ -101,14 +116,14 @@ function enlaceDocumento(documento: Documento): string {
 }
 
 function enlaceTramite(t: Tramite): string {
-  return enlaceAlNegocio(`Quiero informaciÃ³n sobre el trÃ¡mite ${t.nombre}`)
+  return enlaceAlNegocio(`Quiero información sobre el trámite ${t.nombre}`)
 }
 </script>
 
 <template>
   <div class="tramites">
     <header class="encabezado">
-      <h1 class="titulo">TrÃ¡mites y Gestiones</h1>
+      <h1 class="titulo">Trámites y Gestiones</h1>
       <p class="subtitulo">Delegamos tus diligencias y papeleos por ti</p>
     </header>
 
@@ -121,9 +136,9 @@ function enlaceTramite(t: Tramite): string {
         :aria-selected="apartado === 'documentos'"
         @click="apartado = 'documentos'"
       >
-        <span class="apartado-icono" aria-hidden="true">ðŸ“¥</span>
+        <span class="apartado-icono" aria-hidden="true">📥</span>
         <span class="apartado-nombre">Descarga de Documentos</span>
-        <span class="apartado-detalle">ObtenciÃ³n inmediata</span>
+        <span class="apartado-detalle">Obtención inmediata</span>
       </button>
       <button
         type="button"
@@ -133,9 +148,9 @@ function enlaceTramite(t: Tramite): string {
         :aria-selected="apartado === 'tramites'"
         @click="apartado = 'tramites'"
       >
-        <span class="apartado-icono" aria-hidden="true">ðŸ›ï¸</span>
-        <span class="apartado-nombre">TrÃ¡mites</span>
-        <span class="apartado-detalle">GestorÃ­a y diligencias</span>
+        <span class="apartado-icono" aria-hidden="true">🏛️</span>
+        <span class="apartado-nombre">Trámites</span>
+        <span class="apartado-detalle">Gestoría y diligencias</span>
       </button>
     </div>
 
@@ -159,8 +174,9 @@ function enlaceTramite(t: Tramite): string {
     </template>
 
     <template v-else>
-      <h2 class="section-title"><span class="accent-bar" />Requisitos de TrÃ¡mites</h2>
-      <div class="mosaico">
+      <h2 class="section-title"><span class="accent-bar" />Requisitos de Trámites</h2>
+      <!-- Dos columnas: los nombres de los trámites son largos. -->
+      <div class="mosaico dos-columnas">
         <button
           v-for="t in TRAMITES"
           :key="t.clave"
@@ -176,7 +192,7 @@ function enlaceTramite(t: Tramite): string {
       </div>
 
       <section v-if="tramite" class="requisitos" aria-live="polite">
-        <p class="requisitos-etiqueta">TrÃ¡mite seleccionado</p>
+        <p class="requisitos-etiqueta">Trámite seleccionado</p>
         <p class="requisitos-nombre">{{ tramite.nombre }}</p>
         <div class="zona-captura">
           <p class="requisitos-titulo">Requisitos</p>
@@ -185,13 +201,13 @@ function enlaceTramite(t: Tramite): string {
           </ul>
         </div>
         <a :href="enlaceTramite(tramite)" target="_blank" rel="noopener" class="whatsapp">
-          Solicitar informaciÃ³n por WhatsApp
+          Solicitar información por WhatsApp
         </a>
         <p class="nota">
-          Te enviarÃ¡ al chat: Â«Quiero informaciÃ³n sobre el trÃ¡mite {{ tramite.nombre }}Â»
+          Te enviará al chat: «Quiero información sobre el trámite {{ tramite.nombre }}»
         </p>
       </section>
-      <p v-else class="nota">Toca un trÃ¡mite para ver sus requisitos.</p>
+      <p v-else class="nota">Toca un trámite para ver sus requisitos.</p>
     </template>
   </div>
 </template>
@@ -266,12 +282,16 @@ function enlaceTramite(t: Tramite): string {
   margin: 0 18px;
 }
 
+.mosaico.dos-columnas {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 .pieza {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  padding: 12px 4px;
+  padding: 12px 6px;
   background: var(--white);
   border: 1.5px solid var(--line);
   border-radius: 12px;
@@ -363,14 +383,14 @@ function enlaceTramite(t: Tramite): string {
 }
 
 .requisitos li::before {
-  content: 'âœ“';
+  content: '✓';
   position: absolute;
   left: 2px;
   color: var(--verde);
   font-weight: 700;
 }
 
-/* Verde de WhatsApp a propÃ³sito: el cliente reconoce que lo lleva al chat. */
+/* Verde de WhatsApp a propósito: el cliente reconoce que lo lleva al chat. */
 .whatsapp {
   display: block;
   margin-top: 12px;
