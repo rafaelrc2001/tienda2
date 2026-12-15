@@ -18,12 +18,10 @@
 import { computed, ref } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { dinero } from '@/utils/formato'
+import { enlaceAlNegocio } from '@/utils/whatsapp'
 
 /** Lo que cuesta cada kilómetro de recorrido. */
 const PESOS_POR_KM = 15
-
-/** WhatsApp del negocio que recibe los pedidos de envío (+52, México). */
-const WHATSAPP_ENVIOS = '529211455847'
 
 const TIPOS = [
   { clave: 'sobre', icono: '✉️', etiqueta: 'Sobre / Documento' },
@@ -93,11 +91,7 @@ const urlMapa = computed<string | null>(() => {
   )
 })
 
-/**
- * Enlace a WhatsApp con el pedido ya escrito. Es un `<a>` y no un
- * `window.open` tras el clic: Safari de iPhone bloquea las ventanas que no
- * salen directo de un toque.
- */
+/** Enlace a WhatsApp con el pedido ya escrito. */
 const enlaceWhatsapp = computed<string | null>(() => {
   if (!ruta.value || total.value === null) return null
   const lineas = [
@@ -109,7 +103,7 @@ const enlaceWhatsapp = computed<string | null>(() => {
     `Distancia: ${ruta.value.km.toFixed(1)} km`,
     `Total estimado: ${dinero(total.value)} MXN`,
   ].filter((linea): linea is string => linea !== null)
-  return `https://wa.me/${WHATSAPP_ENVIOS}?text=${encodeURIComponent(lineas.join('\n'))}`
+  return enlaceAlNegocio(lineas.join('\n'))
 })
 
 async function usarUbicacionActual(): Promise<void> {

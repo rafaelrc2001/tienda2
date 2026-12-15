@@ -93,6 +93,13 @@ const routes: RouteRecordRaw[] = [
     meta: { soloCliente: true, titulo: 'Mandados y envíos', volverA: '/' },
   },
   {
+    // Descarga de documentos y trámites: se piden por WhatsApp, aún sin API.
+    path: '/tramites',
+    name: 'tramites',
+    component: () => import('@/views/TramitesView.vue'),
+    meta: { soloCliente: true, titulo: 'Trámites y Gestiones', volverA: '/' },
+  },
+  {
     path: '/carrito',
     name: 'carrito',
     component: () => import('@/views/CarritoView.vue'),
