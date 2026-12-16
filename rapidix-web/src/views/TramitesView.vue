@@ -15,7 +15,7 @@ import { enlaceAlNegocio } from '@/utils/whatsapp'
 // Iconos recortados del diseño que mandó el negocio, para que se vean tal cual.
 import iconoDescarga from '@/assets/servicios/tramites/descarga.png'
 import iconoGestiones from '@/assets/servicios/tramites/gestiones.png'
-import iconoSeccion from '@/assets/servicios/tramites/seccion.png'
+import iconoSeccion from '@/assets/servicios/tramites/seccion.svg'
 import iconoCurp from '@/assets/servicios/tramites/curp.png'
 import iconoRepuve from '@/assets/servicios/tramites/repuve.png'
 import iconoCfe from '@/assets/servicios/tramites/cfe.png'

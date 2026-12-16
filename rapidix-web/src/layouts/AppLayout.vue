@@ -13,8 +13,10 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import CarritoWidget from '@/components/CarritoWidget.vue'
 import UbicacionBarra from '@/components/UbicacionBarra.vue'
-import iconoCamion from '@/assets/servicios/encabezado/camion.png'
-import iconoCaja from '@/assets/servicios/encabezado/caja.png'
+import iconoRecargas from '@/assets/servicios/recargas.svg'
+import iconoServicios from '@/assets/servicios/servicios.svg'
+import iconoTramites from '@/assets/servicios/tramites.svg'
+import iconoMandados from '@/assets/servicios/mandados.svg'
 import type { BarraServicio } from '@/layouts/barraServicio'
 
 withDefaults(
@@ -61,7 +63,13 @@ withDefaults(
   },
 )
 
-const ICONOS_SERVICIO = { camion: iconoCamion, caja: iconoCaja } as const
+/** Los mismos dibujos de «¿Qué te está quitando tiempo hoy?», para que se reconozca de dónde se vino. */
+const ICONOS_SERVICIO = {
+  recargas: iconoRecargas,
+  servicios: iconoServicios,
+  tramites: iconoTramites,
+  mandados: iconoMandados,
+} as const
 
 const emit = defineEmits<{ (e: 'menu'): void }>()
 
@@ -377,11 +385,17 @@ onBeforeUnmount(() => {
   height: 22px;
 }
 
+/*
+ * El icono del Home teñido de naranja: en el Home van a todo color, aquí son la
+ * marca de la pantalla y se unen al naranja de Rapidix. Es un filtro CSS sobre
+ * el mismo SVG, no otra imagen; Safari y Chrome de Android lo soportan.
+ */
 .servicio-icono {
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   object-fit: contain;
   flex-shrink: 0;
+  filter: grayscale(1) sepia(1) saturate(6) hue-rotate(-25deg) brightness(1.1);
 }
 
 .servicio-textos {
