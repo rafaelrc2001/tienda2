@@ -90,48 +90,29 @@ const routes: RouteRecordRaw[] = [
     path: '/envios',
     name: 'envios',
     component: () => import('@/views/EnviosView.vue'),
-    meta: {
-      soloCliente: true,
-      titulo: 'Mandados & Envíos',
-      volverA: '/',
-      servicio: { icono: 'mandados', ubicacion: 'derecha', pinNaranja: true },
-    },
+    // Las cuatro pantallas de servicio llevan el cabezal del Home tal cual: menú, naranja y carrito.
+    meta: { soloCliente: true, titulo: 'Mandados & Envíos', sinTitulo: true },
   },
   {
     // Descarga de documentos y trámites: se piden por WhatsApp, aún sin API.
     path: '/tramites',
     name: 'tramites',
     component: () => import('@/views/TramitesView.vue'),
-    meta: {
-      soloCliente: true,
-      titulo: 'Trámites y Gestiones',
-      volverA: '/',
-      servicio: { icono: 'tramites', ubicacion: 'abajo' },
-    },
+    meta: { soloCliente: true, titulo: 'Trámites y Gestiones', sinTitulo: true },
   },
   {
     // Pago de servicios: solo la interfaz, todavía no cobra ni pasa por la API.
     path: '/servicios',
     name: 'servicios',
     component: () => import('@/views/ServiciosView.vue'),
-    meta: {
-      soloCliente: true,
-      titulo: 'Pago de Servicios',
-      volverA: '/',
-      servicio: { icono: 'servicios', ubicacion: 'derecha' },
-    },
+    meta: { soloCliente: true, titulo: 'Pago de Servicios', sinTitulo: true },
   },
   {
     // Recargas celulares: solo la interfaz, todavía no recarga ni pasa por la API.
     path: '/recargas',
     name: 'recargas',
     component: () => import('@/views/RecargasView.vue'),
-    meta: {
-      soloCliente: true,
-      titulo: 'Recargas Celulares',
-      volverA: '/',
-      servicio: { icono: 'recargas', ubicacion: 'derecha' },
-    },
+    meta: { soloCliente: true, titulo: 'Recargas Celulares', sinTitulo: true },
   },
   {
     path: '/carrito',

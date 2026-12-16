@@ -12,12 +12,6 @@
  */
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import CarritoWidget from '@/components/CarritoWidget.vue'
-import UbicacionBarra from '@/components/UbicacionBarra.vue'
-import iconoRecargas from '@/assets/servicios/recargas.svg'
-import iconoServicios from '@/assets/servicios/servicios.svg'
-import iconoTramites from '@/assets/servicios/tramites.svg'
-import iconoMandados from '@/assets/servicios/mandados.svg'
-import type { BarraServicio } from '@/layouts/barraServicio'
 
 withDefaults(
   defineProps<{
@@ -45,12 +39,6 @@ withDefaults(
      * se viene (el carrito, la Tienda) y volver es lo que se quiere hacer ahí.
      */
     volverA?: string
-    /**
-     * Pantallas de servicio: el cabezal naranja del Home (menú y carrito) y,
-     * debajo, un encabezado con flecha, el cuadro del servicio, el título y la
-     * ciudad.
-     */
-    servicio?: BarraServicio | null
   }>(),
   {
     titulo: '',
@@ -60,17 +48,8 @@ withDefaults(
     conDrawer: true,
     conCarrito: false,
     volverA: '',
-    servicio: null,
   },
 )
-
-/** Los mismos dibujos de «¿Qué te está quitando tiempo hoy?», para que se reconozca de dónde se vino. */
-const ICONOS_SERVICIO = {
-  recargas: iconoRecargas,
-  servicios: iconoServicios,
-  tramites: iconoTramites,
-  mandados: iconoMandados,
-} as const
 
 const emit = defineEmits<{ (e: 'menu'): void }>()
 
@@ -178,13 +157,9 @@ onBeforeUnmount(() => {
 <template>
   <div class="app-frame" :class="`is-${variante}`">
     <div class="app-column" :style="{ '--alto-nav': `${altoNav}px` }">
-      <header v-if="titulo || servicio" class="app-topbar">
-        <!--
-          La salida gana a la hamburguesa: en estas pantallas se viene a hacer una
-          cosa y volver. Las de servicio no: llevan el cabezal del Home tal cual y
-          su flecha va en el encabezado de abajo.
-        -->
-        <RouterLink v-if="volverA && !servicio" :to="volverA" class="volver-btn">
+      <header v-if="titulo" class="app-topbar">
+        <!-- La salida gana a la hamburguesa: en estas pantallas se viene a hacer una cosa y volver. -->
+        <RouterLink v-if="volverA" :to="volverA" class="volver-btn">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
             <path d="M15 5l-7 7 7 7" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
@@ -204,7 +179,7 @@ onBeforeUnmount(() => {
         <!-- Ocupa el sitio de la hamburguesa para que el título siga centrado. -->
         <span v-else class="hueco-hamburguesa" aria-hidden="true" />
         <!-- Sin título el h1 se queda vacío: sigue ocupando el centro y empuja el carrito a la derecha. -->
-        <h1 class="topbar-title">{{ sinTitulo || servicio ? '' : titulo }}</h1>
+        <h1 class="topbar-title">{{ sinTitulo ? '' : titulo }}</h1>
 
         <!--
           El extremo derecho, frente a la hamburguesa. Tiene el mismo ancho
@@ -224,31 +199,6 @@ onBeforeUnmount(() => {
           <CarritoWidget v-if="conCarrito" />
         </div>
       </header>
-
-      <!-- Debajo del cabezal naranja, de qué servicio es la pantalla y en qué ciudad. -->
-      <div v-if="servicio" class="barra-servicio">
-        <RouterLink :to="volverA || '/'" class="servicio-volver" aria-label="Regresar">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-            <path d="M20 12H4M10 6l-6 6 6 6" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-        </RouterLink>
-        <span class="servicio-icono" aria-hidden="true">
-          <img :src="ICONOS_SERVICIO[servicio.icono]" alt="" />
-        </span>
-        <div class="servicio-textos">
-          <h1 class="servicio-titulo">{{ titulo }}</h1>
-          <UbicacionBarra
-            v-if="servicio.ubicacion === 'abajo'"
-            class="servicio-ciudad"
-            :pin-naranja="servicio.pinNaranja"
-          />
-        </div>
-        <UbicacionBarra
-          v-if="servicio.ubicacion === 'derecha'"
-          class="servicio-ciudad a-la-derecha"
-          :pin-naranja="servicio.pinNaranja"
-        />
-      </div>
 
       <main ref="pantalla" class="app-screen">
         <slot />
@@ -354,88 +304,6 @@ onBeforeUnmount(() => {
    * dentro y tiene que tapar también la cinta de abajo.
    */
   z-index: 50;
-}
-
-/*
- * Encabezado del servicio, bajo el cabezal naranja. Va sobre el crema de la
- * pantalla, sin fondo ni borde propios: no es otra barra, es el título.
- */
-.barra-servicio {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px 16px 4px;
-  flex-shrink: 0;
-}
-
-.servicio-volver {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 34px;
-  margin-left: -4px;
-  color: var(--ink);
-  flex-shrink: 0;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.servicio-volver:active {
-  opacity: 0.6;
-}
-
-.servicio-volver svg {
-  width: 22px;
-  height: 22px;
-}
-
-/* El cuadro blanco del Home con su icono a todo color: se reconoce el botón del que se vino. */
-.servicio-icono {
-  width: 38px;
-  height: 38px;
-  border-radius: 10px;
-  background: var(--white);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.servicio-icono img {
-  display: block;
-  width: 76%;
-  height: 76%;
-  object-fit: contain;
-}
-
-.servicio-textos {
-  flex: 1;
-  min-width: 0;
-}
-
-.servicio-titulo {
-  font-family: var(--font-heading);
-  font-weight: 700;
-  font-size: 15.5px;
-  color: var(--ink);
-  margin: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* Debajo del título, pegada a él. */
-.servicio-ciudad {
-  display: flex;
-  margin-top: 1px;
-}
-
-/* A la derecha cede espacio: si el nombre es largo se corta antes que el título. */
-.servicio-ciudad.a-la-derecha {
-  margin-top: 0;
-  flex-shrink: 1;
-  max-width: 45%;
 }
 
 /* Tres rayas sueltas sobre el naranja, sin caja, igual que el carrito de enfrente. */
