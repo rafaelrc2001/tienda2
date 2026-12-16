@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Cuadro naranja de Mandados con la caja en camino, copiado del diseño. -->
+  <rect width="64" height="64" rx="15" fill="#f0823d"/>
+  <!-- Líneas de velocidad -->
+  <g stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".95">
+    <path d="M7 27h8M5 33h10M8 39h7"/>
+  </g>
+  <!-- Caja en perspectiva: tapa, cara izquierda y cara derecha -->
+  <g fill="#fff" stroke="#f0823d" stroke-width="2" stroke-linejoin="round">
+    <path d="M36 14l15 7.5-15 7.5-15-7.5z"/>
+    <path d="M21 21.5l15 7.5v19l-15-7.5z"/>
+    <path d="M51 21.5l-15 7.5v19l15-7.5z"/>
+  </g>
+  <!-- Cinta -->
+  <path d="M43.5 17.75L28.5 25.25V44.25" fill="none" stroke="#f6b78f" stroke-width="3.4" stroke-linejoin="round"/>
+</svg>

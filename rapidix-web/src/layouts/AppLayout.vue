@@ -13,8 +13,8 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import CarritoWidget from '@/components/CarritoWidget.vue'
 import UbicacionBarra from '@/components/UbicacionBarra.vue'
-import iconoCamion from '@/assets/servicios/encabezado/camion.png'
-import iconoCaja from '@/assets/servicios/encabezado/caja.png'
+import iconoCamion from '@/assets/servicios/encabezado/camion.svg'
+import iconoCaja from '@/assets/servicios/encabezado/caja.svg'
 import type { BarraServicio } from '@/layouts/barraServicio'
 
 withDefaults(
