@@ -86,6 +86,34 @@ const routes: RouteRecordRaw[] = [
     meta: { publica: true, soloCliente: true, titulo: 'Tienda' },
   },
   {
+    // Cotizador de envíos y mandados: se pide por WhatsApp, aún sin pedidos en la API.
+    path: '/envios',
+    name: 'envios',
+    component: () => import('@/views/EnviosView.vue'),
+    meta: { soloCliente: true, titulo: 'Mandados y envíos', volverA: '/' },
+  },
+  {
+    // Descarga de documentos y trámites: se piden por WhatsApp, aún sin API.
+    path: '/tramites',
+    name: 'tramites',
+    component: () => import('@/views/TramitesView.vue'),
+    meta: { soloCliente: true, titulo: 'Trámites y Gestiones', volverA: '/' },
+  },
+  {
+    // Pago de servicios: solo la interfaz, todavía no cobra ni pasa por la API.
+    path: '/servicios',
+    name: 'servicios',
+    component: () => import('@/views/ServiciosView.vue'),
+    meta: { soloCliente: true, titulo: 'Pago de Servicios', volverA: '/' },
+  },
+  {
+    // Recargas celulares: solo la interfaz, todavía no recarga ni pasa por la API.
+    path: '/recargas',
+    name: 'recargas',
+    component: () => import('@/views/RecargasView.vue'),
+    meta: { soloCliente: true, titulo: 'Recargas Celulares', volverA: '/' },
+  },
+  {
     path: '/carrito',
     name: 'carrito',
     component: () => import('@/views/CarritoView.vue'),

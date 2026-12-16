@@ -69,3 +69,19 @@ export function enlaceDeEntrega(pedido: Pedido, telefono?: string | null): strin
   if (!numero) return null
   return `https://wa.me/${numero}?text=${encodeURIComponent(mensajeDeEntrega(pedido))}`
 }
+
+/**
+ * WhatsApp del negocio. Los servicios que todavía no tienen pedidos en la API
+ * (envíos, trámites) se piden por aquí: la pantalla arma el mensaje y el
+ * negocio lo atiende a mano.
+ */
+export const WHATSAPP_NEGOCIO = LADA + '9211455847'
+
+/**
+ * Enlace hacia el negocio con el mensaje ya escrito. Va en un `<a>` y no con
+ * `window.open` tras el clic: Safari de iPhone bloquea las ventanas que no
+ * salen directo de un toque.
+ */
+export function enlaceAlNegocio(mensaje: string): string {
+  return `https://wa.me/${WHATSAPP_NEGOCIO}?text=${encodeURIComponent(mensaje)}`
+}
