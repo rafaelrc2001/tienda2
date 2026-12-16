@@ -16,6 +16,7 @@ import type { MiCupon, RecetaPausada } from '@/api/tipos'
 import iconoTienda from '@/assets/servicios/tienda.svg'
 import iconoRecargas from '@/assets/servicios/recargas.svg'
 import iconoServicios from '@/assets/servicios/servicios.svg'
+import iconoAlimentos from '@/assets/servicios/alimentos.svg'
 import iconoTramites from '@/assets/servicios/tramites.svg'
 import iconoMandados from '@/assets/servicios/mandados.svg'
 
@@ -28,9 +29,9 @@ const cargandoPausada = ref(true)
 const quitando = ref(false)
 
 /**
- * Servicios de «¿Qué te está quitando tiempo hoy?». Hoy todos tienen pantalla;
- * si se agrega uno sin `ruta` se muestra igual, para que el cliente sepa lo que
- * viene, y al tocarlo avisa que llega pronto en vez de llevar a ningún lado.
+ * Servicios de «¿Qué te está quitando tiempo hoy?». Alimentos preparados aún no
+ * tiene pantalla: se muestra igual, para que el cliente sepa lo que viene, y al
+ * tocarlo avisa «Próximamente» en vez de llevar a ningún lado.
  *
  * Los iconos son ilustraciones SVG propias y no emojis: el emoji cambia de
  * dibujo entre iPhone, Android y Windows, y no hay ninguno de bolsa del súper
@@ -40,8 +41,9 @@ const SERVICIOS: { clave: string; icono: string; etiqueta: string; ruta?: string
   { clave: 'tienda', icono: iconoTienda, etiqueta: 'Tienda y Súper', ruta: '/tienda' },
   { clave: 'recargas', icono: iconoRecargas, etiqueta: 'Recargas y Saldo', ruta: '/recargas' },
   { clave: 'servicios', icono: iconoServicios, etiqueta: 'Pago de Servicios', ruta: '/servicios' },
-  { clave: 'tramites', icono: iconoTramites, etiqueta: 'Trámites y Gestiones', ruta: '/tramites' },
+  { clave: 'alimentos', icono: iconoAlimentos, etiqueta: 'Alimentos preparados' },
   { clave: 'mandados', icono: iconoMandados, etiqueta: 'Envíos y mandados', ruta: '/envios' },
+  { clave: 'tramites', icono: iconoTramites, etiqueta: 'Trámites y Gestiones', ruta: '/tramites' },
 ]
 
 /** El servicio sin pantalla que el cliente tocó, para decirle que viene pronto. */
@@ -169,7 +171,7 @@ function abrirServicio(servicio: (typeof SERVICIOS)[number]): void {
 
     <section class="servicios">
       <p class="servicios-pregunta">¿Qué te está quitando tiempo hoy?</p>
-      <div class="servicios-grid">
+      <div class="servicios-fila">
         <button
           v-for="servicio in SERVICIOS"
           :key="servicio.clave"
@@ -183,9 +185,7 @@ function abrirServicio(servicio: (typeof SERVICIOS)[number]): void {
           <span class="servicio-etiqueta">{{ servicio.etiqueta }}</span>
         </button>
       </div>
-      <p v-if="proximamente" class="servicios-pronto" role="status">
-        {{ proximamente }} llega muy pronto a Rapidix.
-      </p>
+      <p v-if="proximamente" class="servicios-pronto" role="status">Próximamente</p>
     </section>
 
     <h2 class="section-title"><span class="accent-bar" />Para ti hoy</h2>
@@ -329,10 +329,17 @@ function abrirServicio(servicio: (typeof SERVICIOS)[number]): void {
   font-size: 19px;
 }
 
-/* Panel gris con las cinco tarjetas blancas de servicios en una fila. */
+/*
+ * Panel gris con las tarjetas blancas de servicios en una fila. Es contenedor
+ * de consultas para que el ancho de cada tarjeta dependa del panel y no de la
+ * ventana (la app de cliente es una columna de 430px también en escritorio).
+ * El relleno lateral va en la fila, no aquí, para que el carrusel corte el
+ * icono siguiente en la orilla del panel.
+ */
 .servicios {
+  container-type: inline-size;
   margin: 12px 12px 14px;
-  padding: 14px 8px 12px;
+  padding: 14px 0 12px;
   background: var(--cream-2);
   border-radius: 18px;
 }
@@ -343,13 +350,69 @@ function abrirServicio(servicio: (typeof SERVICIOS)[number]): void {
   font-size: 15px;
   color: var(--ink);
   text-align: center;
-  margin: 0 0 12px;
+  margin: 0 8px 12px;
 }
 
-.servicios-grid {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 6px;
+/*
+ * Carrusel cuando no caben los seis: se desliza de lado y deja ver medio icono
+ * del siguiente para que se note que hay más. El ancho se calcula para que
+ * queden visibles 5.5 tarjetas (4.5 en pantallas angostas), contando el
+ * relleno izquierdo de 8px y los huecos de 6px. Los 60px de arriba son el
+ * respaldo para navegadores sin unidades `cqi` (Safari < 16).
+ *
+ * El relleno de arriba y abajo deja respirar la sombra, que `overflow` cortaría.
+ * El relleno final va en `::after` porque Safari ignoraba el `padding-right` de
+ * un contenedor flex con scroll.
+ */
+.servicios-fila {
+  --hueco: 6px;
+  display: flex;
+  gap: var(--hueco);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  scroll-snap-type: x proximity;
+  scroll-padding-left: 8px;
+  scrollbar-width: none;
+  padding: 2px 0 4px 8px;
+}
+
+.servicios-fila::-webkit-scrollbar {
+  display: none;
+}
+
+.servicios-fila::after {
+  content: '';
+  flex: 0 0 calc(8px - var(--hueco));
+}
+
+.servicios-fila .servicio {
+  flex: 0 0 60px;
+  flex-basis: calc((100cqi - 8px - 5 * var(--hueco)) / 5.5);
+  scroll-snap-align: start;
+}
+
+@container (max-width: 379px) {
+  .servicios-fila .servicio {
+    flex-basis: calc((100cqi - 8px - 4 * var(--hueco)) / 4.5);
+  }
+}
+
+/* Caben los seis con al menos 60px cada uno: se muestran todos, sin carrusel. */
+@container (min-width: 406px) {
+  .servicios-fila {
+    overflow-x: visible;
+    padding-right: 8px;
+  }
+
+  .servicios-fila::after {
+    display: none;
+  }
+
+  .servicios-fila .servicio {
+    flex: 1 1 0;
+    min-width: 0;
+  }
 }
 
 .servicio {
