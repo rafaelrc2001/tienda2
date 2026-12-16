@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /**
- * Mapa de la dirección del perfil, con marcador arrastrable.
+ * Mapa con marcador arrastrable: la dirección del perfil, la del pedido y el
+ * destino de un envío.
  *
  * Leaflet entra como dependencia de npm, no por CDN: el mockup lo cargaba de
  * unpkg y eso desaparece.
@@ -15,6 +16,8 @@ import sombraUrl from 'leaflet/dist/images/marker-shadow.png'
 const props = defineProps<{
   lat: number | null
   lng: number | null
+  /** Dónde abrir el mapa si aún no hay pin (p. ej. cerca de la recogida del envío). */
+  centro?: { lat: number; lng: number } | null
 }>()
 
 const emit = defineEmits<{ (e: 'mover', coordenadas: { lat: number; lng: number }): void }>()
@@ -48,7 +51,8 @@ const icono = L.icon({
 })
 
 function posicionInicial(): [number, number] {
-  return props.lat !== null && props.lng !== null ? [props.lat, props.lng] : CENTRO_POR_DEFECTO
+  if (props.lat !== null && props.lng !== null) return [props.lat, props.lng]
+  return props.centro ? [props.centro.lat, props.centro.lng] : CENTRO_POR_DEFECTO
 }
 
 onMounted(() => {

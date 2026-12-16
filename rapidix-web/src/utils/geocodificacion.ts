@@ -72,6 +72,11 @@ async function pedirNominatim(lat: number, lng: number): Promise<RespuestaNomina
   }
 }
 
+/** Una sola consulta, para quien no arrastra un pin (la ciudad de la barra). */
+export async function lugarDe(lat: number, lng: number): Promise<CamposGeocodificados> {
+  return camposDesdeNominatim(await pedirNominatim(lat, lng))
+}
+
 /**
  * Cola de una sola plaza para no encimar peticiones.
  *

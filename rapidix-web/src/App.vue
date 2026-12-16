@@ -9,6 +9,7 @@
 import { computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import AppLayout from '@/layouts/AppLayout.vue'
+import type { BarraServicio } from '@/layouts/barraServicio'
 import ToastHost from '@/components/ToastHost.vue'
 import BottomNav from '@/components/BottomNav.vue'
 import AdminDrawer from '@/components/AdminDrawer.vue'
@@ -30,6 +31,8 @@ const route = useRoute()
 const sinMarco = computed(() => route.meta.pantallaCompleta === true)
 const titulo = computed(() => (route.meta.titulo as string | undefined) ?? 'Rapidix')
 const volverA = computed(() => (route.meta.volverA as string | undefined) ?? '')
+/** Pantallas de servicio (Recargas, Trámites…): barra blanca en lugar de la naranja. */
+const servicio = computed(() => (route.meta.servicio as BarraServicio | undefined) ?? null)
 const enAdmin = computed(() => route.path.startsWith('/admin'))
 const variante = computed<'cliente' | 'admin'>(() => (enAdmin.value ? 'admin' : 'cliente'))
 
@@ -74,6 +77,7 @@ watch(
     :sin-titulo="route.meta.sinTitulo === true"
     :variante="variante"
     :volver-a="volverA"
+    :servicio="servicio"
     :sin-nav="route.meta.sinNav === true"
     :con-drawer="auth.autenticado"
     :con-carrito="!auth.autenticado || auth.esCliente"

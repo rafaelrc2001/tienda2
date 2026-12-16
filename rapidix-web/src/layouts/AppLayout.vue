@@ -12,6 +12,10 @@
  */
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import CarritoWidget from '@/components/CarritoWidget.vue'
+import UbicacionBarra from '@/components/UbicacionBarra.vue'
+import iconoCamion from '@/assets/servicios/encabezado/camion.png'
+import iconoCaja from '@/assets/servicios/encabezado/caja.png'
+import type { BarraServicio } from '@/layouts/barraServicio'
 
 withDefaults(
   defineProps<{
@@ -39,6 +43,11 @@ withDefaults(
      * se viene (el carrito, la Tienda) y volver es lo que se quiere hacer ahí.
      */
     volverA?: string
+    /**
+     * Pantallas de servicio: barra blanca con flecha, el cuadro naranja del
+     * servicio, el título a la izquierda y la ciudad. Sustituye a la naranja.
+     */
+    servicio?: BarraServicio | null
   }>(),
   {
     titulo: '',
@@ -48,8 +57,11 @@ withDefaults(
     conDrawer: true,
     conCarrito: false,
     volverA: '',
+    servicio: null,
   },
 )
+
+const ICONOS_SERVICIO = { camion: iconoCamion, caja: iconoCaja } as const
 
 const emit = defineEmits<{ (e: 'menu'): void }>()
 
@@ -157,7 +169,29 @@ onBeforeUnmount(() => {
 <template>
   <div class="app-frame" :class="`is-${variante}`">
     <div class="app-column" :style="{ '--alto-nav': `${altoNav}px` }">
-      <header v-if="titulo" class="app-topbar">
+      <header v-if="servicio" class="barra-servicio">
+        <RouterLink :to="volverA || '/'" class="servicio-volver" aria-label="Regresar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M20 12H4M10 6l-6 6 6 6" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </RouterLink>
+        <img class="servicio-icono" :src="ICONOS_SERVICIO[servicio.icono]" alt="" />
+        <div class="servicio-textos">
+          <h1 class="servicio-titulo">{{ titulo }}</h1>
+          <UbicacionBarra
+            v-if="servicio.ubicacion === 'abajo'"
+            class="servicio-ciudad"
+            :pin-naranja="servicio.pinNaranja"
+          />
+        </div>
+        <UbicacionBarra
+          v-if="servicio.ubicacion === 'derecha'"
+          class="servicio-ciudad a-la-derecha"
+          :pin-naranja="servicio.pinNaranja"
+        />
+      </header>
+
+      <header v-else-if="titulo" class="app-topbar">
         <!-- La salida gana a la hamburguesa: en estas pantallas se viene a hacer una cosa y volver. -->
         <RouterLink v-if="volverA" :to="volverA" class="volver-btn">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
@@ -263,6 +297,11 @@ onBeforeUnmount(() => {
   background: var(--orange);
 }
 
+/* Con la barra blanca de servicio, la franja del reloj también va en blanco. */
+.app-column:has(.barra-servicio)::before {
+  background: var(--white);
+}
+
 .is-admin .app-column {
   max-width: var(--ancho-admin);
 }
@@ -304,6 +343,74 @@ onBeforeUnmount(() => {
    * dentro y tiene que tapar también la cinta de abajo.
    */
   z-index: 50;
+}
+
+.barra-servicio {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px;
+  flex-shrink: 0;
+  background: var(--white);
+  border-bottom: 1px solid var(--line);
+  z-index: 50;
+}
+
+.servicio-volver {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 34px;
+  margin-left: -4px;
+  color: var(--ink);
+  flex-shrink: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.servicio-volver:active {
+  opacity: 0.6;
+}
+
+.servicio-volver svg {
+  width: 22px;
+  height: 22px;
+}
+
+.servicio-icono {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.servicio-textos {
+  flex: 1;
+  min-width: 0;
+}
+
+.servicio-titulo {
+  font-family: var(--font-heading);
+  font-weight: 700;
+  font-size: 15.5px;
+  color: var(--ink);
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Debajo del título, pegada a él. */
+.servicio-ciudad {
+  display: flex;
+  margin-top: 1px;
+}
+
+/* A la derecha cede espacio: si el nombre es largo se corta antes que el título. */
+.servicio-ciudad.a-la-derecha {
+  margin-top: 0;
+  flex-shrink: 1;
+  max-width: 45%;
 }
 
 /* Tres rayas sueltas sobre el naranja, sin caja, igual que el carrito de enfrente. */
