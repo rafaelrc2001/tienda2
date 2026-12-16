@@ -15,7 +15,7 @@
  * de manejo según OSRM; si ese servicio no responde se usa la línea recta, que
  * siempre sale y basta para una estimación.
  */
-import { computed, ref } from 'vue'
+import { computed, defineAsyncComponent, ref } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { dinero } from '@/utils/formato'
 import { enlaceAlNegocio } from '@/utils/whatsapp'
@@ -42,6 +42,19 @@ interface Ruta {
   aproximada: boolean
 }
 
+/*
+ * El mapa para elegir el destino es el mismo del perfil (Leaflet), cargado
+ * aparte y solo al abrirlo. Si no llega, se esconde el botón y queda escribir.
+ */
+const mapaFallo = ref(false)
+const MapaDireccion = defineAsyncComponent({
+  loader: () => import('@/components/MapaDireccion.vue'),
+  onError: (_error, _reintentar, rendirse) => {
+    mapaFallo.value = true
+    rendirse()
+  },
+})
+
 const auth = useAuthStore()
 
 const recogida = ref('')
@@ -54,6 +67,12 @@ const tipo = ref<(typeof TIPOS)[number]['clave']>('chico')
  */
 const ubicacionActual = ref<{ texto: string; punto: Punto } | null>(null)
 const ubicando = ref(false)
+
+/** El destino que el cliente marcó en el mapa, con el texto que se le puso. */
+const entregaMapa = ref<{ texto: string; punto: Punto } | null>(null)
+const mapaAbierto = ref(false)
+/** Número de toque en el mapa: si toca otra vez antes de que llegue la dirección, gana el último. */
+let toqueMapa = 0
 
 const puntoRecogida = ref<Punto | null>(null)
 const puntoEntrega = ref<Punto | null>(null)
@@ -89,6 +108,12 @@ const urlMapa = computed<string | null>(() => {
     'https://www.openstreetmap.org/export/embed.html' +
     `?bbox=${caja}&layer=mapnik&marker=${b.lat},${b.lon}`
   )
+})
+
+/** El mapa de destino abre cerca de la recogida, que suele estar en la misma zona. */
+const centroMapa = computed<{ lat: number; lng: number } | null>(() => {
+  const punto = puntoRecogida.value ?? ubicacionActual.value?.punto ?? null
+  return punto ? { lat: punto.lat, lng: punto.lon } : null
 })
 
 /** Enlace a WhatsApp con el pedido ya escrito. */
@@ -151,7 +176,8 @@ async function calcular(): Promise<void> {
       ubicacionActual.value?.texto === textoA
         ? ubicacionActual.value.punto
         : await buscarDireccion(textoA)
-    const b = await buscarDireccion(textoB)
+    const b =
+      entregaMapa.value?.texto === textoB ? entregaMapa.value.punto : await buscarDireccion(textoB)
     if (mia !== peticion) return
     puntoRecogida.value = a
     puntoEntrega.value = b
@@ -166,6 +192,22 @@ async function calcular(): Promise<void> {
   } finally {
     if (mia === peticion) calculando.value = false
   }
+}
+
+/**
+ * El cliente tocó el mapa o soltó el pin: esas coordenadas son el destino. El
+ * campo se llena con la dirección que les corresponde (o las coordenadas, si
+ * Nominatim no contesta) y no se vuelve a buscar ese texto al calcular.
+ */
+async function elegirEnMapa(coordenadas: { lat: number; lng: number }): Promise<void> {
+  const mio = ++toqueMapa
+  const punto = { lat: coordenadas.lat, lon: coordenadas.lng }
+  puntoEntrega.value = punto
+  const texto = (await direccionDe(punto)) ?? `${punto.lat.toFixed(5)}, ${punto.lon.toFixed(5)}`
+  if (mio !== toqueMapa) return
+  entregaMapa.value = { texto, punto }
+  entrega.value = texto
+  await calcular()
 }
 
 async function buscarDireccion(texto: string): Promise<Punto | null> {
@@ -273,6 +315,23 @@ function lineaRecta(a: Punto, b: Punto): number {
         placeholder="Calle, número, colonia y ciudad"
         @change="calcular"
       />
+      <button
+        v-if="!mapaFallo"
+        type="button"
+        class="ubicacion-actual en-mapa"
+        :aria-expanded="mapaAbierto"
+        @click="mapaAbierto = !mapaAbierto"
+      >
+        🗺️ {{ mapaAbierto ? 'Cerrar mapa' : 'Elegir el destino en el mapa' }}
+      </button>
+      <div v-if="mapaAbierto && !mapaFallo" class="elegir-mapa">
+        <MapaDireccion
+          :lat="entregaMapa?.punto.lat ?? null"
+          :lng="entregaMapa?.punto.lon ?? null"
+          :centro="centroMapa"
+          @mover="elegirEnMapa"
+        />
+      </div>
     </div>
 
     <h2 class="section-title"><span class="accent-bar" />Tipo de paquete o mandado</h2>
@@ -292,7 +351,7 @@ function lineaRecta(a: Punto, b: Punto): number {
       </button>
     </div>
 
-    <div v-if="urlMapa" class="mapa">
+    <div v-if="urlMapa && !mapaAbierto" class="mapa">
       <iframe :src="urlMapa" title="Mapa del recorrido" loading="lazy" />
     </div>
 
@@ -395,6 +454,14 @@ function lineaRecta(a: Punto, b: Punto): number {
 
 .ubicacion-actual:disabled {
   opacity: 0.6;
+}
+
+.ubicacion-actual.en-mapa {
+  margin: 8px 0 0;
+}
+
+.elegir-mapa {
+  margin-top: 10px;
 }
 
 .tipos {

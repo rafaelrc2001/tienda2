@@ -100,7 +100,10 @@ const aviso = ref<string | null>(null)
 
 /** Quita acentos y mayúsculas: «telefonia» encuentra «Telefonía». */
 function normalizar(texto: string): string {
-  return texto.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+  return texto
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
 }
 
 /** La búsqueda mira el nombre del servicio y también sus compañías («izzi»). */

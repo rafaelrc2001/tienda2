@@ -5,6 +5,7 @@ import { CLAVE_TOKEN } from '@/api/http'
 import { useCarritoStore } from './carrito'
 import { useDestacadosStore } from './destacados'
 import { useRecetarioStore } from './recetario'
+import { useUbicacionStore } from './ubicacion'
 import type {
   ItemMenu,
   RespuestaSolicitarCodigo,
@@ -173,6 +174,7 @@ export const useAuthStore = defineStore('auth', () => {
     useCarritoStore().olvidar()
     useDestacadosStore().olvidar()
     useRecetarioStore().olvidar()
+    useUbicacionStore().olvidar()
 
     borrarTodoLoGuardado()
   }

@@ -12,9 +12,20 @@
  */
 import { computed, ref } from 'vue'
 import { enlaceAlNegocio } from '@/utils/whatsapp'
+// Iconos recortados del diseño que mandó el negocio, para que se vean tal cual.
+import iconoDescarga from '@/assets/servicios/tramites/descarga.png'
+import iconoGestiones from '@/assets/servicios/tramites/gestiones.png'
+import iconoSeccion from '@/assets/servicios/tramites/seccion.png'
+import iconoCurp from '@/assets/servicios/tramites/curp.png'
+import iconoRepuve from '@/assets/servicios/tramites/repuve.png'
+import iconoCfe from '@/assets/servicios/tramites/cfe.png'
+import iconoSat from '@/assets/servicios/tramites/sat.png'
+import iconoExtravio from '@/assets/servicios/tramites/extravio.png'
+import iconoTenencia from '@/assets/servicios/tramites/tenencia.png'
 
 interface Documento {
   clave: string
+  /** URL de la imagen del icono. */
   icono: string
   nombre: string
   detalle: string
@@ -28,12 +39,12 @@ interface Tramite {
 }
 
 const DOCUMENTOS: Documento[] = [
-  { clave: 'curp', icono: '🪪', nombre: 'CURP', detalle: 'Clave Única' },
-  { clave: 'repuve', icono: '🚗', nombre: 'REPUVE', detalle: 'Estatus vehicular' },
-  { clave: 'cfe', icono: '💡', nombre: 'Recibo CFE', detalle: 'Luz / Electricidad' },
-  { clave: 'sat-csf', icono: '🧾', nombre: 'SAT - CSF', detalle: 'Constancia Fiscal' },
-  { clave: 'extravio', icono: '🛡️', nombre: 'Acta de Extravío', detalle: 'Fiscalía' },
-  { clave: 'tenencia', icono: '🏷️', nombre: 'Tenencia', detalle: 'Adeudo vehicular' },
+  { clave: 'curp', icono: iconoCurp, nombre: 'CURP', detalle: 'Clave Única' },
+  { clave: 'repuve', icono: iconoRepuve, nombre: 'REPUVE', detalle: 'Estatus vehicular' },
+  { clave: 'cfe', icono: iconoCfe, nombre: 'Recibo CFE', detalle: 'Luz / Electricidad' },
+  { clave: 'sat-csf', icono: iconoSat, nombre: 'SAT - CSF', detalle: 'Constancia Fiscal' },
+  { clave: 'extravio', icono: iconoExtravio, nombre: 'Acta de Extravío', detalle: 'Fiscalía' },
+  { clave: 'tenencia', icono: iconoTenencia, nombre: 'Tenencia', detalle: 'Adeudo vehicular' },
 ]
 
 /** Requisitos que piden juntos los trámites de persona moral o con gestor. */
@@ -136,7 +147,7 @@ function enlaceTramite(t: Tramite): string {
         :aria-selected="apartado === 'documentos'"
         @click="apartado = 'documentos'"
       >
-        <span class="apartado-icono" aria-hidden="true">📥</span>
+        <img class="apartado-icono" :src="iconoDescarga" alt="" />
         <span class="apartado-nombre">Descarga de Documentos</span>
         <span class="apartado-detalle">Obtención inmediata</span>
       </button>
@@ -148,14 +159,16 @@ function enlaceTramite(t: Tramite): string {
         :aria-selected="apartado === 'tramites'"
         @click="apartado = 'tramites'"
       >
-        <span class="apartado-icono" aria-hidden="true">🏛️</span>
+        <img class="apartado-icono" :src="iconoGestiones" alt="" />
         <span class="apartado-nombre">Trámites</span>
         <span class="apartado-detalle">Gestoría y diligencias</span>
       </button>
     </div>
 
     <template v-if="apartado === 'documentos'">
-      <h2 class="section-title"><span class="accent-bar" />Descarga de Documentos</h2>
+      <h2 class="section-title">
+        <img class="seccion-icono" :src="iconoSeccion" alt="" />Descarga de Documentos
+      </h2>
       <div class="mosaico">
         <a
           v-for="documento in DOCUMENTOS"
@@ -165,7 +178,7 @@ function enlaceTramite(t: Tramite): string {
           rel="noopener"
           class="pieza"
         >
-          <span class="pieza-icono" aria-hidden="true">{{ documento.icono }}</span>
+          <img class="pieza-icono pieza-imagen" :src="documento.icono" alt="" />
           <span class="pieza-nombre">{{ documento.nombre }}</span>
           <span class="pieza-detalle">{{ documento.detalle }}</span>
         </a>
@@ -258,8 +271,15 @@ function enlaceTramite(t: Tramite): string {
 }
 
 .apartado-icono {
-  font-size: 26px;
-  line-height: 1;
+  width: 40px;
+  height: 38px;
+  object-fit: contain;
+}
+
+.seccion-icono {
+  width: 18px;
+  height: 20px;
+  object-fit: contain;
 }
 
 .apartado-nombre {
@@ -313,6 +333,13 @@ function enlaceTramite(t: Tramite): string {
 .pieza-icono {
   font-size: 26px;
   line-height: 1;
+}
+
+/* Los documentos llevan la imagen del diseño; los trámites siguen con emoji. */
+.pieza-imagen {
+  width: 44px;
+  height: 36px;
+  object-fit: contain;
 }
 
 .pieza-nombre {

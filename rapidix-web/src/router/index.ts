@@ -90,28 +90,48 @@ const routes: RouteRecordRaw[] = [
     path: '/envios',
     name: 'envios',
     component: () => import('@/views/EnviosView.vue'),
-    meta: { soloCliente: true, titulo: 'Mandados y envíos', volverA: '/' },
+    meta: {
+      soloCliente: true,
+      titulo: 'Mandados & Envíos',
+      volverA: '/',
+      servicio: { icono: 'caja', ubicacion: 'derecha', pinNaranja: true },
+    },
   },
   {
     // Descarga de documentos y trámites: se piden por WhatsApp, aún sin API.
     path: '/tramites',
     name: 'tramites',
     component: () => import('@/views/TramitesView.vue'),
-    meta: { soloCliente: true, titulo: 'Trámites y Gestiones', volverA: '/' },
+    meta: {
+      soloCliente: true,
+      titulo: 'Trámites y Gestiones',
+      volverA: '/',
+      servicio: { icono: 'camion', ubicacion: 'abajo' },
+    },
   },
   {
     // Pago de servicios: solo la interfaz, todavía no cobra ni pasa por la API.
     path: '/servicios',
     name: 'servicios',
     component: () => import('@/views/ServiciosView.vue'),
-    meta: { soloCliente: true, titulo: 'Pago de Servicios', volverA: '/' },
+    meta: {
+      soloCliente: true,
+      titulo: 'Pago de Servicios',
+      volverA: '/',
+      servicio: { icono: 'camion', ubicacion: 'derecha' },
+    },
   },
   {
     // Recargas celulares: solo la interfaz, todavía no recarga ni pasa por la API.
     path: '/recargas',
     name: 'recargas',
     component: () => import('@/views/RecargasView.vue'),
-    meta: { soloCliente: true, titulo: 'Recargas Celulares', volverA: '/' },
+    meta: {
+      soloCliente: true,
+      titulo: 'Recargas Celulares',
+      volverA: '/',
+      servicio: { icono: 'camion', ubicacion: 'derecha' },
+    },
   },
   {
     path: '/carrito',
