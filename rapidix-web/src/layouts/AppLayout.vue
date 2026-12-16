@@ -46,8 +46,8 @@ withDefaults(
      */
     volverA?: string
     /**
-     * Pantallas de servicio: barra blanca con flecha, el cuadro naranja del
-     * servicio, el título a la izquierda y la ciudad. Sustituye a la naranja.
+     * Pantallas de servicio: barra naranja con flecha, el cuadro blanco del
+     * servicio (el del Home), el título a la izquierda y la ciudad.
      */
     servicio?: BarraServicio | null
   }>(),
@@ -183,7 +183,9 @@ onBeforeUnmount(() => {
             <path d="M20 12H4M10 6l-6 6 6 6" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
         </RouterLink>
-        <img class="servicio-icono" :src="ICONOS_SERVICIO[servicio.icono]" alt="" />
+        <span class="servicio-icono" aria-hidden="true">
+          <img :src="ICONOS_SERVICIO[servicio.icono]" alt="" />
+        </span>
         <div class="servicio-textos">
           <h1 class="servicio-titulo">{{ titulo }}</h1>
           <UbicacionBarra
@@ -305,11 +307,6 @@ onBeforeUnmount(() => {
   background: var(--orange);
 }
 
-/* Con la barra blanca de servicio, la franja del reloj también va en blanco. */
-.app-column:has(.barra-servicio)::before {
-  background: var(--white);
-}
-
 .is-admin .app-column {
   max-width: var(--ancho-admin);
 }
@@ -353,14 +350,15 @@ onBeforeUnmount(() => {
   z-index: 50;
 }
 
+/* El mismo naranja del cabezal del Home: todo lo de encima va en blanco. */
 .barra-servicio {
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 10px 16px;
   flex-shrink: 0;
-  background: var(--white);
-  border-bottom: 1px solid var(--line);
+  background: var(--orange);
+  color: var(--white);
   z-index: 50;
 }
 
@@ -371,7 +369,7 @@ onBeforeUnmount(() => {
   width: 28px;
   height: 34px;
   margin-left: -4px;
-  color: var(--ink);
+  color: var(--white);
   flex-shrink: 0;
   -webkit-tap-highlight-color: transparent;
 }
@@ -386,16 +384,26 @@ onBeforeUnmount(() => {
 }
 
 /*
- * El icono del Home teñido de naranja: en el Home van a todo color, aquí son la
- * marca de la pantalla y se unen al naranja de Rapidix. Es un filtro CSS sobre
- * el mismo SVG, no otra imagen; Safari y Chrome de Android lo soportan.
+ * El cuadro blanco del Home con su icono a todo color: sobre el naranja un icono
+ * teñido de naranja se perdería, y así se reconoce el botón del que se vino.
  */
 .servicio-icono {
-  width: 36px;
-  height: 36px;
-  object-fit: contain;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: var(--white);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
+  display: flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
-  filter: grayscale(1) sepia(1) saturate(6) hue-rotate(-25deg) brightness(1.1);
+}
+
+.servicio-icono img {
+  display: block;
+  width: 76%;
+  height: 76%;
+  object-fit: contain;
 }
 
 .servicio-textos {
@@ -407,7 +415,7 @@ onBeforeUnmount(() => {
   font-family: var(--font-heading);
   font-weight: 700;
   font-size: 15.5px;
-  color: var(--ink);
+  color: var(--white);
   margin: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -418,6 +426,21 @@ onBeforeUnmount(() => {
 .servicio-ciudad {
   display: flex;
   margin-top: 1px;
+}
+
+/*
+ * Sobre el naranja la ciudad y su pin van en blanco, aunque la pantalla pida el
+ * pin naranja (se perdería contra el fondo). «Activar ubicación» se distingue
+ * por la negrita.
+ */
+/* La clase doble gana a `.pin-naranja .pin` y `.pendiente .texto` del componente. */
+.servicio-ciudad.servicio-ciudad,
+.servicio-ciudad.servicio-ciudad :deep(.texto) {
+  color: var(--white);
+}
+
+.servicio-ciudad.servicio-ciudad :deep(.pin) {
+  fill: var(--white);
 }
 
 /* A la derecha cede espacio: si el nombre es largo se corta antes que el título. */

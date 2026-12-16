@@ -61,18 +61,32 @@ const recogida = ref('')
 const entrega = ref('')
 const tipo = ref<(typeof TIPOS)[number]['clave']>('chico')
 
+/** Un punto que salió de coordenadas (GPS o mapa) junto con el texto que se le puso. */
+interface PuntoFijado {
+  texto: string
+  punto: Punto
+}
+
 /**
- * Coordenadas de la recogida cuando el cliente pidió «mi ubicación actual»:
- * así no se vuelve a buscar un texto que salió de esas mismas coordenadas.
+ * Recogida fijada con «mi ubicación actual» o en el mapa: así no se vuelve a
+ * buscar un texto que salió de esas mismas coordenadas.
  */
-const ubicacionActual = ref<{ texto: string; punto: Punto } | null>(null)
+const recogidaFija = ref<PuntoFijado | null>(null)
 const ubicando = ref(false)
 
 /** El destino que el cliente marcó en el mapa, con el texto que se le puso. */
-const entregaMapa = ref<{ texto: string; punto: Punto } | null>(null)
-const mapaAbierto = ref(false)
+const entregaMapa = ref<PuntoFijado | null>(null)
+
+type Campo = 'recogida' | 'entrega'
+
+/** Qué campo tiene el mapa abierto. Solo uno a la vez: dos mapas no caben en el celular. */
+const mapaPara = ref<Campo | null>(null)
 /** Número de toque en el mapa: si toca otra vez antes de que llegue la dirección, gana el último. */
 let toqueMapa = 0
+
+function alternarMapa(campo: Campo): void {
+  mapaPara.value = mapaPara.value === campo ? null : campo
+}
 
 const puntoRecogida = ref<Punto | null>(null)
 const puntoEntrega = ref<Punto | null>(null)
@@ -110,9 +124,15 @@ const urlMapa = computed<string | null>(() => {
   )
 })
 
-/** El mapa de destino abre cerca de la recogida, que suele estar en la misma zona. */
+/**
+ * Cada mapa abre en su punto si ya lo hay; si no, cerca del otro, que suele
+ * estar en la misma zona.
+ */
 const centroMapa = computed<{ lat: number; lng: number } | null>(() => {
-  const punto = puntoRecogida.value ?? ubicacionActual.value?.punto ?? null
+  const punto =
+    mapaPara.value === 'recogida'
+      ? (puntoRecogida.value ?? puntoEntrega.value)
+      : (puntoRecogida.value ?? recogidaFija.value?.punto ?? null)
   return punto ? { lat: punto.lat, lng: punto.lon } : null
 })
 
@@ -147,7 +167,7 @@ async function usarUbicacionActual(): Promise<void> {
     )
     const punto = { lat: posicion.coords.latitude, lon: posicion.coords.longitude }
     const texto = (await direccionDe(punto)) ?? 'Mi ubicación actual'
-    ubicacionActual.value = { texto, punto }
+    recogidaFija.value = { texto, punto }
     recogida.value = texto
     await calcular()
   } catch {
@@ -173,8 +193,8 @@ async function calcular(): Promise<void> {
   calculando.value = true
   try {
     const a =
-      ubicacionActual.value?.texto === textoA
-        ? ubicacionActual.value.punto
+      recogidaFija.value?.texto === textoA
+        ? recogidaFija.value.punto
         : await buscarDireccion(textoA)
     const b =
       entregaMapa.value?.texto === textoB ? entregaMapa.value.punto : await buscarDireccion(textoB)
@@ -195,18 +215,27 @@ async function calcular(): Promise<void> {
 }
 
 /**
- * El cliente tocó el mapa o soltó el pin: esas coordenadas son el destino. El
- * campo se llena con la dirección que les corresponde (o las coordenadas, si
- * Nominatim no contesta) y no se vuelve a buscar ese texto al calcular.
+ * El cliente tocó el mapa o soltó el pin: esas coordenadas son la recogida o el
+ * destino, según qué mapa esté abierto. El campo se llena con la dirección que
+ * les corresponde (o las coordenadas, si Nominatim no contesta) y no se vuelve
+ * a buscar ese texto al calcular.
  */
 async function elegirEnMapa(coordenadas: { lat: number; lng: number }): Promise<void> {
+  const campo = mapaPara.value
+  if (!campo) return
   const mio = ++toqueMapa
   const punto = { lat: coordenadas.lat, lon: coordenadas.lng }
-  puntoEntrega.value = punto
+  if (campo === 'recogida') puntoRecogida.value = punto
+  else puntoEntrega.value = punto
   const texto = (await direccionDe(punto)) ?? `${punto.lat.toFixed(5)}, ${punto.lon.toFixed(5)}`
   if (mio !== toqueMapa) return
-  entregaMapa.value = { texto, punto }
-  entrega.value = texto
+  if (campo === 'recogida') {
+    recogidaFija.value = { texto, punto }
+    recogida.value = texto
+  } else {
+    entregaMapa.value = { texto, punto }
+    entrega.value = texto
+  }
   await calcular()
 }
 
@@ -294,14 +323,35 @@ function lineaRecta(a: Punto, b: Punto): number {
         placeholder="Calle, número, colonia y ciudad"
         @change="calcular"
       />
-      <button
-        type="button"
-        class="ubicacion-actual"
-        :disabled="ubicando"
-        @click="usarUbicacionActual"
-      >
-        📍 {{ ubicando ? 'Buscando tu ubicación…' : 'Usar mi ubicación actual' }}
-      </button>
+      <!-- Las dos formas de fijar la recogida: el GPS de un toque o el pin en el mapa. -->
+      <div class="acciones-punto">
+        <button
+          type="button"
+          class="ubicacion-actual"
+          :disabled="ubicando"
+          @click="usarUbicacionActual"
+        >
+          📍 {{ ubicando ? 'Buscando tu ubicación…' : 'Usar mi ubicación actual' }}
+        </button>
+        <button
+          v-if="!mapaFallo"
+          type="button"
+          class="ubicacion-actual"
+          :aria-expanded="mapaPara === 'recogida'"
+          @click="alternarMapa('recogida')"
+        >
+          🗺️ {{ mapaPara === 'recogida' ? 'Cerrar mapa' : 'Elegir en el mapa' }}
+        </button>
+      </div>
+      <div v-if="mapaPara === 'recogida' && !mapaFallo" class="elegir-mapa">
+        <MapaDireccion
+          :lat="recogidaFija?.punto.lat ?? null"
+          :lng="recogidaFija?.punto.lon ?? null"
+          :centro="centroMapa"
+          pista="Arrastra el marcador o toca el mapa donde pasamos a recoger."
+          @mover="elegirEnMapa"
+        />
+      </div>
 
       <label class="form-label" for="envio-entrega">
         <span class="punto punto-b" aria-hidden="true" />Destino de entrega
@@ -319,16 +369,17 @@ function lineaRecta(a: Punto, b: Punto): number {
         v-if="!mapaFallo"
         type="button"
         class="ubicacion-actual en-mapa"
-        :aria-expanded="mapaAbierto"
-        @click="mapaAbierto = !mapaAbierto"
+        :aria-expanded="mapaPara === 'entrega'"
+        @click="alternarMapa('entrega')"
       >
-        🗺️ {{ mapaAbierto ? 'Cerrar mapa' : 'Elegir el destino en el mapa' }}
+        🗺️ {{ mapaPara === 'entrega' ? 'Cerrar mapa' : 'Elegir el destino en el mapa' }}
       </button>
-      <div v-if="mapaAbierto && !mapaFallo" class="elegir-mapa">
+      <div v-if="mapaPara === 'entrega' && !mapaFallo" class="elegir-mapa">
         <MapaDireccion
           :lat="entregaMapa?.punto.lat ?? null"
           :lng="entregaMapa?.punto.lon ?? null"
           :centro="centroMapa"
+          pista="Arrastra el marcador o toca el mapa donde entregamos."
           @mover="elegirEnMapa"
         />
       </div>
@@ -351,7 +402,7 @@ function lineaRecta(a: Punto, b: Punto): number {
       </button>
     </div>
 
-    <div v-if="urlMapa && !mapaAbierto" class="mapa">
+    <div v-if="urlMapa && !mapaPara" class="mapa">
       <iframe :src="urlMapa" title="Mapa del recorrido" loading="lazy" />
     </div>
 
@@ -460,8 +511,50 @@ function lineaRecta(a: Punto, b: Punto): number {
   margin: 8px 0 0;
 }
 
+/* Los dos botones de la recogida en una fila; si no caben, el segundo baja. */
+.acciones-punto {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: -4px 0 14px;
+}
+
+.acciones-punto .ubicacion-actual {
+  margin: 0;
+}
+
+/*
+ * El mapa de elegir se sale del relleno del bloque (16px) y llega a sus bordes:
+ * así gana todo el ancho, y sin su propio contorno no se ve como una caja
+ * dentro de otra. La pista y el botón de debajo recuperan el margen.
+ */
 .elegir-mapa {
-  margin-top: 10px;
+  margin: 10px -16px 0;
+}
+
+.elegir-mapa + .form-label {
+  margin-top: 14px;
+}
+
+.elegir-mapa :deep(.map-wrap) {
+  border: none;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+}
+
+/* Alto en dvh: en iPhone crece con la pantalla sin pasarse de lo que se ve. */
+.elegir-mapa :deep(.mapa) {
+  height: 320px;
+  height: min(320px, 45dvh);
+}
+
+.elegir-mapa :deep(.map-coords-hint) {
+  padding: 0 16px;
+}
+
+.elegir-mapa :deep(.use-location-btn) {
+  padding: 6px 16px;
 }
 
 .tipos {
