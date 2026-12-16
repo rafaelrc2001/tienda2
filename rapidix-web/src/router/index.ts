@@ -100,6 +100,20 @@ const routes: RouteRecordRaw[] = [
     meta: { soloCliente: true, titulo: 'Trámites y Gestiones', volverA: '/' },
   },
   {
+    // Pago de servicios: solo la interfaz, todavía no cobra ni pasa por la API.
+    path: '/servicios',
+    name: 'servicios',
+    component: () => import('@/views/ServiciosView.vue'),
+    meta: { soloCliente: true, titulo: 'Pago de Servicios', volverA: '/' },
+  },
+  {
+    // Recargas celulares: solo la interfaz, todavía no recarga ni pasa por la API.
+    path: '/recargas',
+    name: 'recargas',
+    component: () => import('@/views/RecargasView.vue'),
+    meta: { soloCliente: true, titulo: 'Recargas Celulares', volverA: '/' },
+  },
+  {
     path: '/carrito',
     name: 'carrito',
     component: () => import('@/views/CarritoView.vue'),
