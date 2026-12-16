@@ -94,7 +94,7 @@ const routes: RouteRecordRaw[] = [
       soloCliente: true,
       titulo: 'Mandados & Envíos',
       volverA: '/',
-      servicio: { icono: 'caja', ubicacion: 'derecha', pinNaranja: true },
+      servicio: { icono: 'mandados', ubicacion: 'derecha', pinNaranja: true },
     },
   },
   {
@@ -106,7 +106,7 @@ const routes: RouteRecordRaw[] = [
       soloCliente: true,
       titulo: 'Trámites y Gestiones',
       volverA: '/',
-      servicio: { icono: 'camion', ubicacion: 'abajo' },
+      servicio: { icono: 'tramites', ubicacion: 'abajo' },
     },
   },
   {
@@ -118,7 +118,7 @@ const routes: RouteRecordRaw[] = [
       soloCliente: true,
       titulo: 'Pago de Servicios',
       volverA: '/',
-      servicio: { icono: 'camion', ubicacion: 'derecha' },
+      servicio: { icono: 'servicios', ubicacion: 'derecha' },
     },
   },
   {
@@ -130,7 +130,7 @@ const routes: RouteRecordRaw[] = [
       soloCliente: true,
       titulo: 'Recargas Celulares',
       volverA: '/',
-      servicio: { icono: 'camion', ubicacion: 'derecha' },
+      servicio: { icono: 'recargas', ubicacion: 'derecha' },
     },
   },
   {
