@@ -31,7 +31,7 @@ const route = useRoute()
 const sinMarco = computed(() => route.meta.pantallaCompleta === true)
 const titulo = computed(() => (route.meta.titulo as string | undefined) ?? 'Rapidix')
 const volverA = computed(() => (route.meta.volverA as string | undefined) ?? '')
-/** Pantallas de servicio (Recargas, Trámites…): barra naranja con su icono y la ciudad. */
+/** Pantallas de servicio (Recargas, Trámites…): cabezal del Home y debajo su icono y la ciudad. */
 const servicio = computed(() => (route.meta.servicio as BarraServicio | undefined) ?? null)
 const enAdmin = computed(() => route.path.startsWith('/admin'))
 const variante = computed<'cliente' | 'admin'>(() => (enAdmin.value ? 'admin' : 'cliente'))

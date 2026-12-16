@@ -46,8 +46,9 @@ withDefaults(
      */
     volverA?: string
     /**
-     * Pantallas de servicio: barra naranja con flecha, el cuadro blanco del
-     * servicio (el del Home), el título a la izquierda y la ciudad.
+     * Pantallas de servicio: el cabezal naranja del Home (menú y carrito) y,
+     * debajo, un encabezado con flecha, el cuadro del servicio, el título y la
+     * ciudad.
      */
     servicio?: BarraServicio | null
   }>(),
@@ -177,7 +178,55 @@ onBeforeUnmount(() => {
 <template>
   <div class="app-frame" :class="`is-${variante}`">
     <div class="app-column" :style="{ '--alto-nav': `${altoNav}px` }">
-      <header v-if="servicio" class="barra-servicio">
+      <header v-if="titulo || servicio" class="app-topbar">
+        <!--
+          La salida gana a la hamburguesa: en estas pantallas se viene a hacer una
+          cosa y volver. Las de servicio no: llevan el cabezal del Home tal cual y
+          su flecha va en el encabezado de abajo.
+        -->
+        <RouterLink v-if="volverA && !servicio" :to="volverA" class="volver-btn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+            <path d="M15 5l-7 7 7 7" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <span>Regresar</span>
+        </RouterLink>
+        <button
+          v-else-if="conDrawer"
+          type="button"
+          class="hamburger-btn"
+          aria-label="Abrir menú de administración"
+          @click="emit('menu')"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M3 6h18M3 12h18M3 18h18" stroke-linecap="round" />
+          </svg>
+        </button>
+        <!-- Ocupa el sitio de la hamburguesa para que el título siga centrado. -->
+        <span v-else class="hueco-hamburguesa" aria-hidden="true" />
+        <!-- Sin título el h1 se queda vacío: sigue ocupando el centro y empuja el carrito a la derecha. -->
+        <h1 class="topbar-title">{{ sinTitulo || servicio ? '' : titulo }}</h1>
+
+        <!--
+          El extremo derecho, frente a la hamburguesa. Tiene el mismo ancho
+          mínimo que ella para que el título siga centrado aunque esté vacío.
+        -->
+        <div class="topbar-derecha">
+          <!--
+            Acciones de la pantalla. La pantalla las manda con
+            `<Teleport defer to="#topbar-acciones">`; así el layout no sabe nada
+            de cada pantalla y, vacío, no ocupa sitio.
+          -->
+          <span id="topbar-acciones" class="topbar-acciones" />
+          <!--
+            El carrito, que se abre desde cualquier pantalla. Mi Perfil vive
+            dentro del menú de la hamburguesa.
+          -->
+          <CarritoWidget v-if="conCarrito" />
+        </div>
+      </header>
+
+      <!-- Debajo del cabezal naranja, de qué servicio es la pantalla y en qué ciudad. -->
+      <div v-if="servicio" class="barra-servicio">
         <RouterLink :to="volverA || '/'" class="servicio-volver" aria-label="Regresar">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
             <path d="M20 12H4M10 6l-6 6 6 6" stroke-linecap="round" stroke-linejoin="round" />
@@ -199,50 +248,7 @@ onBeforeUnmount(() => {
           class="servicio-ciudad a-la-derecha"
           :pin-naranja="servicio.pinNaranja"
         />
-      </header>
-
-      <header v-else-if="titulo" class="app-topbar">
-        <!-- La salida gana a la hamburguesa: en estas pantallas se viene a hacer una cosa y volver. -->
-        <RouterLink v-if="volverA" :to="volverA" class="volver-btn">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
-            <path d="M15 5l-7 7 7 7" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-          <span>Regresar</span>
-        </RouterLink>
-        <button
-          v-else-if="conDrawer"
-          type="button"
-          class="hamburger-btn"
-          aria-label="Abrir menú de administración"
-          @click="emit('menu')"
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-            <path d="M3 6h18M3 12h18M3 18h18" stroke-linecap="round" />
-          </svg>
-        </button>
-        <!-- Ocupa el sitio de la hamburguesa para que el título siga centrado. -->
-        <span v-else class="hueco-hamburguesa" aria-hidden="true" />
-        <!-- Sin título el h1 se queda vacío: sigue ocupando el centro y empuja el carrito a la derecha. -->
-        <h1 class="topbar-title">{{ sinTitulo ? '' : titulo }}</h1>
-
-        <!--
-          El extremo derecho, frente a la hamburguesa. Tiene el mismo ancho
-          mínimo que ella para que el título siga centrado aunque esté vacío.
-        -->
-        <div class="topbar-derecha">
-          <!--
-            Acciones de la pantalla. La pantalla las manda con
-            `<Teleport defer to="#topbar-acciones">`; así el layout no sabe nada
-            de cada pantalla y, vacío, no ocupa sitio.
-          -->
-          <span id="topbar-acciones" class="topbar-acciones" />
-          <!--
-            El carrito, que se abre desde cualquier pantalla. Mi Perfil vive
-            dentro del menú de la hamburguesa.
-          -->
-          <CarritoWidget v-if="conCarrito" />
-        </div>
-      </header>
+      </div>
 
       <main ref="pantalla" class="app-screen">
         <slot />
@@ -350,16 +356,16 @@ onBeforeUnmount(() => {
   z-index: 50;
 }
 
-/* El mismo naranja del cabezal del Home: todo lo de encima va en blanco. */
+/*
+ * Encabezado del servicio, bajo el cabezal naranja. Va sobre el crema de la
+ * pantalla, sin fondo ni borde propios: no es otra barra, es el título.
+ */
 .barra-servicio {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 10px 16px;
+  padding: 12px 16px 4px;
   flex-shrink: 0;
-  background: var(--orange);
-  color: var(--white);
-  z-index: 50;
 }
 
 .servicio-volver {
@@ -369,7 +375,7 @@ onBeforeUnmount(() => {
   width: 28px;
   height: 34px;
   margin-left: -4px;
-  color: var(--white);
+  color: var(--ink);
   flex-shrink: 0;
   -webkit-tap-highlight-color: transparent;
 }
@@ -383,10 +389,7 @@ onBeforeUnmount(() => {
   height: 22px;
 }
 
-/*
- * El cuadro blanco del Home con su icono a todo color: sobre el naranja un icono
- * teñido de naranja se perdería, y así se reconoce el botón del que se vino.
- */
+/* El cuadro blanco del Home con su icono a todo color: se reconoce el botón del que se vino. */
 .servicio-icono {
   width: 38px;
   height: 38px;
@@ -415,7 +418,7 @@ onBeforeUnmount(() => {
   font-family: var(--font-heading);
   font-weight: 700;
   font-size: 15.5px;
-  color: var(--white);
+  color: var(--ink);
   margin: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -426,21 +429,6 @@ onBeforeUnmount(() => {
 .servicio-ciudad {
   display: flex;
   margin-top: 1px;
-}
-
-/*
- * Sobre el naranja la ciudad y su pin van en blanco, aunque la pantalla pida el
- * pin naranja (se perdería contra el fondo). «Activar ubicación» se distingue
- * por la negrita.
- */
-/* La clase doble gana a `.pin-naranja .pin` y `.pendiente .texto` del componente. */
-.servicio-ciudad.servicio-ciudad,
-.servicio-ciudad.servicio-ciudad :deep(.texto) {
-  color: var(--white);
-}
-
-.servicio-ciudad.servicio-ciudad :deep(.pin) {
-  fill: var(--white);
 }
 
 /* A la derecha cede espacio: si el nombre es largo se corta antes que el título. */
