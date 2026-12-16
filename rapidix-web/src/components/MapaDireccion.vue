@@ -18,6 +18,8 @@ const props = defineProps<{
   lng: number | null
   /** Dónde abrir el mapa si aún no hay pin (p. ej. cerca de la recogida del envío). */
   centro?: { lat: number; lng: number } | null
+  /** Instrucción mientras no hay pin; cada pantalla dice para qué es el punto. */
+  pista?: string
 }>()
 
 const emit = defineEmits<{ (e: 'mover', coordenadas: { lat: number; lng: number }): void }>()
@@ -141,7 +143,7 @@ function usarUbicacionActual(): void {
         Ubicación fijada: {{ lat.toFixed(5) }}, {{ lng.toFixed(5) }}
       </template>
       <template v-else>
-        Arrastra el marcador o toca el mapa para fijar dónde te dejamos el pedido.
+        {{ pista ?? 'Arrastra el marcador o toca el mapa para fijar dónde te dejamos el pedido.' }}
       </template>
     </p>
 
