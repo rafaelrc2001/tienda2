@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { RolProducto, TasaIva } from '@prisma/client';
+import { RolProducto, SubgrupoAlimento, TasaIva } from '@prisma/client';
 import {
   ArrayMaxSize,
   IsArray,
@@ -117,6 +117,20 @@ export class CrearProductoDto {
   @IsString()
   @Matches(FORMATO_CLAVE_UNIDAD, { message: 'La clave de unidad son hasta 3 letras o números' })
   claveUnidad?: string;
+
+  /**
+   * Texto breve de la tarjeta. Solo cuenta en la categoria Alimentos
+   * Preparados; en las demas el servicio lo descarta.
+   */
+  @IsOptional()
+  @IsString()
+  @MaxLength(80, { message: 'La descripción admite máximo 80 caracteres' })
+  descripcion?: string;
+
+  /** Pestana del platillo. Obligatorio en Alimentos Preparados (lo exige el servicio). */
+  @IsOptional()
+  @IsEnum(SubgrupoAlimento, { message: 'El subgrupo no es válido' })
+  subgrupo?: SubgrupoAlimento;
 }
 
 export class ActualizarProductoDto {
@@ -188,6 +202,20 @@ export class ActualizarProductoDto {
   @IsString()
   @Matches(FORMATO_CLAVE_UNIDAD, { message: 'La clave de unidad son hasta 3 letras o números' })
   claveUnidad?: string;
+
+  /**
+   * Texto breve de la tarjeta. Solo cuenta en la categoria Alimentos
+   * Preparados; en las demas el servicio lo descarta.
+   */
+  @IsOptional()
+  @IsString()
+  @MaxLength(80, { message: 'La descripción admite máximo 80 caracteres' })
+  descripcion?: string;
+
+  /** Pestana del platillo. Obligatorio en Alimentos Preparados (lo exige el servicio). */
+  @IsOptional()
+  @IsEnum(SubgrupoAlimento, { message: 'El subgrupo no es válido' })
+  subgrupo?: SubgrupoAlimento;
 }
 
 export class MarcarAgotadoDto {

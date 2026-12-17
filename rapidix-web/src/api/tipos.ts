@@ -164,6 +164,25 @@ export interface Producto {
   claveProdServ: string | null
   /** Clave de unidad del SAT. `null`: la factura la deduce de `unidad`. */
   claveUnidad: string | null
+  /** Texto breve del platillo. `null` fuera de Alimentos Preparados. */
+  descripcion: string | null
+  /** Pestaña de Alimentos Preparados donde sale. `null` en las demás categorías. */
+  subgrupo: SubgrupoAlimento | null
+}
+
+export type SubgrupoAlimento = 'COMIDA' | 'DESAYUNOS' | 'LUNCH' | 'SNACKS' | 'BEBIDAS'
+
+/**
+ * Respuesta de `POST /carrito/alimentos`. Lo agotado o borrado no viene en
+ * `items`: su motivo está en `avisos`.
+ */
+export interface ValoracionAlimentos {
+  dias: {
+    fecha: string
+    items: { productoId: string; nombre: string; cantidad: number; importe: number }[]
+  }[]
+  total: number
+  avisos: string[]
 }
 
 /** Tasa de IVA de un producto en la factura: alimentos básicos al 0 %, lo demás al 16 %. */

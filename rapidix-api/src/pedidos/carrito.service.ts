@@ -29,7 +29,7 @@ import {
   Upsell,
 } from '../catalogo/precios';
 import { TiendasService } from '../tiendas/tiendas.service';
-import { LineaCarritoDto, PrevisualizarCarritoDto } from './dto/carrito.dto';
+import { DiaAlimentosDto, LineaCarritoDto, PrevisualizarCarritoDto } from './dto/carrito.dto';
 
 const Decimal = Prisma.Decimal;
 type Decimal = Prisma.Decimal;
@@ -200,6 +200,19 @@ export interface PrevisualizacionCarritoDto {
    */
   puedePedir: boolean;
   metas: MetasCarrito;
+  avisos: string[];
+}
+
+/**
+ * Respuesta de POST /carrito/alimentos. Solo trae lo que se puede pedir: lo
+ * agotado o borrado no esta en `items`, y su motivo va en `avisos`.
+ */
+export interface ValoracionAlimentosDto {
+  dias: {
+    fecha: string;
+    items: { productoId: string; nombre: string; cantidad: number; importe: number }[];
+  }[];
+  total: number;
   avisos: string[];
 }
 
@@ -451,6 +464,28 @@ export class CarritoService {
       ).toNumber(),
       metas: CarritoService.metas(carrito.subtotal, carrito.baseCashback, config),
       avisos: carrito.avisos,
+    };
+  }
+
+  /**
+   * Valora un pedido de Alimentos Preparados. Cada dia es una entrega, asi que
+   * el precio por volumen se aplica por dia y no sobre la semana entera.
+   */
+  async valorarAlimentos(dias: DiaAlimentosDto[]): Promise<ValoracionAlimentosDto> {
+    const resueltos = await Promise.all(dias.map((d) => this.resolverTolerante(d.items)));
+    return {
+      dias: resueltos.map((carrito, i) => ({
+        fecha: dias[i].fecha,
+        items: carrito.disponibles.map((l) => ({
+          productoId: l.productoId,
+          nombre: l.nombre,
+          cantidad: l.cantidad,
+          importe: l.importe.toNumber(),
+        })),
+      })),
+      total: resueltos.reduce((s, c) => s.add(c.subtotal), new Decimal(0)).toNumber(),
+      // El mismo platillo agotado en varios dias es un solo aviso.
+      avisos: [...new Set(resueltos.flatMap((c) => c.avisos))],
     };
   }
 

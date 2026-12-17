@@ -365,6 +365,12 @@ model Producto {
   claveProdServ String?
   claveUnidad   String?
 
+  /// Solo para la categoria Alimentos Preparados (`src/catalogo/alimentos.ts`):
+  /// el texto breve de la tarjeta y la pestana donde sale el platillo. En
+  /// cualquier otra categoria los dos son nulos.
+  descripcion String?
+  subgrupo    SubgrupoAlimento?
+
   /// Borrado logico. Un producto que ya aparece en pedidos no puede salir de
   /// la tabla —las lineas lo referencian—, asi que "eliminarlo" es poner esta
   /// fecha: desaparece de la Tienda, del panel, del inventario y del carrito,
@@ -384,6 +390,16 @@ model Producto {
 
   @@index([categoriaId])
   @@map("productos")
+}
+
+/// Pestana de la pantalla Alimentos Preparados. Catalogo cerrado: cada una tiene
+/// su icono en la interfaz.
+enum SubgrupoAlimento {
+  COMIDA
+  DESAYUNOS
+  LUNCH
+  SNACKS
+  BEBIDAS
 }
 
 /// Tasa de IVA de un producto en la factura (CFDI). Catalogo cerrado: son las
