@@ -29,9 +29,9 @@ const cargandoPausada = ref(true)
 const quitando = ref(false)
 
 /**
- * Servicios de «¿Qué te está quitando tiempo hoy?». Alimentos preparados aún no
- * tiene pantalla: se muestra igual, para que el cliente sepa lo que viene, y al
- * tocarlo avisa «Próximamente» en vez de llevar a ningún lado.
+ * Servicios de «¿Qué te está quitando tiempo hoy?». Hoy todos tienen pantalla;
+ * si se agrega uno sin `ruta` se muestra igual, para que el cliente sepa lo que
+ * viene, y al tocarlo avisa «Próximamente» en vez de llevar a ningún lado.
  *
  * Los iconos son ilustraciones SVG propias y no emojis: el emoji cambia de
  * dibujo entre iPhone, Android y Windows, y no hay ninguno de bolsa del súper
@@ -41,7 +41,12 @@ const SERVICIOS: { clave: string; icono: string; etiqueta: string; ruta?: string
   { clave: 'tienda', icono: iconoTienda, etiqueta: 'Tienda y Súper', ruta: '/tienda' },
   { clave: 'recargas', icono: iconoRecargas, etiqueta: 'Recargas y Saldo', ruta: '/recargas' },
   { clave: 'servicios', icono: iconoServicios, etiqueta: 'Pago de Servicios', ruta: '/servicios' },
-  { clave: 'alimentos', icono: iconoAlimentos, etiqueta: 'Alimentos preparados' },
+  {
+    clave: 'alimentos',
+    icono: iconoAlimentos,
+    etiqueta: 'Alimentos preparados',
+    ruta: '/alimentos',
+  },
   { clave: 'mandados', icono: iconoMandados, etiqueta: 'Envíos y mandados', ruta: '/envios' },
   { clave: 'tramites', icono: iconoTramites, etiqueta: 'Trámites y Gestiones', ruta: '/tramites' },
 ]
