@@ -90,7 +90,7 @@ const routes: RouteRecordRaw[] = [
     path: '/envios',
     name: 'envios',
     component: () => import('@/views/EnviosView.vue'),
-    // Las cuatro pantallas de servicio llevan el cabezal del Home tal cual: menú, naranja y carrito.
+    // Las pantallas de servicio llevan el cabezal del Home tal cual: menú, naranja y carrito.
     meta: { soloCliente: true, titulo: 'Mandados & Envíos', sinTitulo: true },
   },
   {
@@ -113,6 +113,13 @@ const routes: RouteRecordRaw[] = [
     name: 'recargas',
     component: () => import('@/views/RecargasView.vue'),
     meta: { soloCliente: true, titulo: 'Recargas Celulares', sinTitulo: true },
+  },
+  {
+    // Alimentos preparados: platillos de ejemplo, aún sin productos ni pedidos en la API.
+    path: '/alimentos',
+    name: 'alimentos',
+    component: () => import('@/views/AlimentosView.vue'),
+    meta: { soloCliente: true, titulo: 'Alimentos Preparados', sinTitulo: true },
   },
   {
     path: '/carrito',
