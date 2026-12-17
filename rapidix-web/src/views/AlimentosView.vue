@@ -36,7 +36,6 @@ import iconoDesayunos from '@/assets/servicios/alimentos/desayunos.png'
 import iconoLunch from '@/assets/servicios/alimentos/lunch.png'
 import iconoSnacks from '@/assets/servicios/alimentos/snacks.png'
 import iconoBebidas from '@/assets/servicios/alimentos/bebidas.png'
-import iconoCalendario from '@/assets/servicios/alimentos/calendario.png'
 import iconoPin from '@/assets/servicios/alimentos/pin.png'
 import iconoCasa from '@/assets/servicios/alimentos/casa.png'
 import iconoReloj from '@/assets/servicios/alimentos/reloj.png'
@@ -330,13 +329,11 @@ function elegir(clave: SubgrupoAlimento): void {
 
 <template>
   <div class="alimentos">
-    <!-- En la barra naranja: así las categorías suben y queda sitio para tarjetas más grandes. -->
+    <!-- El título va en la barra naranja; el subtítulo se queda en la pantalla. -->
     <Teleport defer to="#topbar-titulo">
-      <div class="encabezado">
-        <h1 class="titulo">Alimentos Preparados</h1>
-        <p class="subtitulo">Olvídate del lunch, comida… ¡Nosotros lo resolvemos!</p>
-      </div>
+      <h1 class="titulo">Alimentos Preparados</h1>
     </Teleport>
+    <p class="subtitulo">Olvídate del lunch, comida… ¡Nosotros lo resolvemos!</p>
 
     <div class="pestanas" role="tablist" aria-label="Subgrupo">
       <button
@@ -413,7 +410,7 @@ function elegir(clave: SubgrupoAlimento): void {
 
     <section class="bloque">
       <div class="bloque-cabeza">
-        <h2 class="bloque-titulo"><img :src="iconoCalendario" alt="" />¿Cuándo lo necesitas?</h2>
+        <h2 class="bloque-titulo">¿Cuándo lo necesitas?</h2>
         <div class="modos" role="group" aria-label="Tipo de pedido">
           <button
             type="button"
@@ -433,13 +430,6 @@ function elegir(clave: SubgrupoAlimento): void {
           </button>
         </div>
       </div>
-      <p class="nota">
-        {{
-          modo === 'unico'
-            ? 'Elige el día en que quieres tu pedido.'
-            : 'Toca un día y agrega arriba lo que quieres para ese día.'
-        }}
-      </p>
 
       <div class="dias">
         <button
@@ -575,26 +565,27 @@ function elegir(clave: SubgrupoAlimento): void {
 </template>
 
 <style scoped>
-/* Va en la barra naranja (Teleport): mismo tamaño que tenía, en blanco sobre el naranja. */
-.encabezado {
-  padding: 0 6px;
-  text-align: center;
-  color: var(--white);
-}
-
+/*
+ * Va en la barra naranja (Teleport), en blanco. A 19px se encimaba con «Regresar»
+ * en el iPhone: en una línea y, si aun así no cabe, con puntos suspensivos.
+ */
 .titulo {
   font-family: var(--font-heading);
   font-weight: 700;
-  font-size: 19px;
+  font-size: 17px;
   line-height: 1.2;
-  margin: 0;
+  color: var(--white);
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin: 0 4px;
 }
 
 .subtitulo {
   font-size: 13px;
-  line-height: 1.3;
-  opacity: 0.9;
-  margin: 2px 0 0;
+  color: var(--muted);
+  margin: 14px 18px 0;
 }
 
 /*
@@ -627,7 +618,7 @@ function elegir(clave: SubgrupoAlimento): void {
 
 .pestanas {
   gap: 8px;
-  padding: 14px 0 6px 18px;
+  padding: 10px 0 6px 18px;
   margin-bottom: 8px;
 }
 
@@ -844,12 +835,25 @@ function elegir(clave: SubgrupoAlimento): void {
   border-radius: var(--radius-md);
 }
 
+/*
+ * Título y selector en una fila. En el iPhone no caben los dos en una línea: el
+ * título se parte en dos renglones y el selector conserva su tamaño.
+ */
 .bloque-cabeza {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+
+.bloque-cabeza .bloque-titulo {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.25;
+}
+
+.bloque-cabeza .modos {
+  flex-shrink: 0;
 }
 
 .bloque-titulo {
