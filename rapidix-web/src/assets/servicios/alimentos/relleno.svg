@@ -1,8 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 110">
-  <!-- Imagen de relleno de los platillos de ejemplo: plato con cubiertos. -->
-  <rect width="160" height="110" fill="#f3ece1"/>
-  <ellipse cx="80" cy="57" rx="34" ry="30" fill="#fff"/>
-  <ellipse cx="80" cy="57" rx="23" ry="20" fill="none" stroke="#e8ddcc" stroke-width="2"/>
-  <path d="M36 32v14a4 4 0 0 0 8 0V32M40 32v50" stroke="#cdbfa9" stroke-width="2.6" fill="none" stroke-linecap="round"/>
-  <path d="M122 82V32c-6 3-8 12-8 22h8" stroke="#cdbfa9" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-</svg>
