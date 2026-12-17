@@ -19,6 +19,8 @@ import { computed, defineAsyncComponent, ref } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { dinero } from '@/utils/formato'
 import { enlaceAlNegocio } from '@/utils/whatsapp'
+import iconoPin from '@/assets/servicios/alimentos/pin.png'
+import iconoCasa from '@/assets/servicios/alimentos/casa.png'
 
 /** Lo que cuesta cada kilómetro de recorrido. */
 const PESOS_POR_KM = 15
@@ -76,6 +78,8 @@ const ubicando = ref(false)
 
 /** El destino que el cliente marcó en el mapa, con el texto que se le puso. */
 const entregaMapa = ref<PuntoFijado | null>(null)
+/** Se tocó el mapa del destino y aún no llega su dirección. */
+const buscandoEntrega = ref(false)
 
 type Campo = 'recogida' | 'entrega'
 
@@ -227,8 +231,11 @@ async function elegirEnMapa(coordenadas: { lat: number; lng: number }): Promise<
   const punto = { lat: coordenadas.lat, lon: coordenadas.lng }
   if (campo === 'recogida') puntoRecogida.value = punto
   else puntoEntrega.value = punto
+  // La dirección anterior ya no es la del pin: el selector dice que se está buscando.
+  buscandoEntrega.value = campo === 'entrega'
   const texto = (await direccionDe(punto)) ?? `${punto.lat.toFixed(5)}, ${punto.lon.toFixed(5)}`
   if (mio !== toqueMapa) return
+  buscandoEntrega.value = false
   if (campo === 'recogida') {
     recogidaFija.value = { texto, punto }
     recogida.value = texto
@@ -353,36 +360,59 @@ function lineaRecta(a: Punto, b: Punto): number {
         />
       </div>
 
-      <label class="form-label" for="envio-entrega">
-        <span class="punto punto-b" aria-hidden="true" />Destino de entrega
-      </label>
+      <h2 class="donde"><img :src="iconoPin" alt="" />¿Dónde entregamos?</h2>
+      <!-- Sin mapa (no cargó Leaflet) queda escribir la dirección. -->
       <input
-        id="envio-entrega"
+        v-if="mapaFallo"
         v-model="entrega"
         class="form-input sin-margen"
         type="text"
         autocomplete="street-address"
+        aria-label="Destino de entrega"
         placeholder="Calle, número, colonia y ciudad"
         @change="calcular"
       />
-      <button
-        v-if="!mapaFallo"
-        type="button"
-        class="ubicacion-actual en-mapa"
-        :aria-expanded="mapaPara === 'entrega'"
-        @click="alternarMapa('entrega')"
-      >
-        🗺️ {{ mapaPara === 'entrega' ? 'Cerrar mapa' : 'Elegir el destino en el mapa' }}
-      </button>
-      <div v-if="mapaPara === 'entrega' && !mapaFallo" class="elegir-mapa">
-        <MapaDireccion
-          :lat="entregaMapa?.punto.lat ?? null"
-          :lng="entregaMapa?.punto.lon ?? null"
-          :centro="centroMapa"
-          pista="Arrastra el marcador o toca el mapa donde entregamos."
-          @mover="elegirEnMapa"
-        />
-      </div>
+      <!-- El mismo selector de Alimentos Preparados: el destino se elige en el mapa. -->
+      <template v-else>
+        <button
+          type="button"
+          class="lugar"
+          :aria-expanded="mapaPara === 'entrega'"
+          @click="alternarMapa('entrega')"
+        >
+          <img :src="iconoCasa" alt="" />
+          <span class="lugar-texto" :class="{ vacio: !entrega }">
+            {{
+              buscandoEntrega ? 'Buscando la dirección…' : entrega || 'Elige el lugar en el mapa'
+            }}
+          </span>
+          <svg
+            class="flecha"
+            :class="{ abierta: mapaPara === 'entrega' }"
+            viewBox="0 0 12 12"
+            aria-hidden="true"
+          >
+            <path d="M4 2l4 4-4 4" />
+          </svg>
+        </button>
+        <div v-if="mapaPara === 'entrega'" class="elegir-mapa">
+          <MapaDireccion
+            :lat="entregaMapa?.punto.lat ?? null"
+            :lng="entregaMapa?.punto.lon ?? null"
+            :centro="centroMapa"
+            pista="Arrastra el marcador o toca el mapa donde entregamos."
+            @mover="elegirEnMapa"
+          />
+          <button
+            v-if="puntoEntrega"
+            type="button"
+            class="btn-secondary listo"
+            @click="mapaPara = null"
+          >
+            Usar este lugar
+          </button>
+        </div>
+      </template>
     </div>
 
     <h2 class="section-title"><span class="accent-bar" />Tipo de paquete o mandado</h2>
@@ -477,10 +507,6 @@ function lineaRecta(a: Punto, b: Punto): number {
   background: var(--sage);
 }
 
-.punto-b {
-  background: var(--terracotta);
-}
-
 /* 16px evita que Safari de iPhone haga zoom al enfocar el campo. */
 .form-input {
   font-size: 16px;
@@ -507,8 +533,86 @@ function lineaRecta(a: Punto, b: Punto): number {
   opacity: 0.6;
 }
 
-.ubicacion-actual.en-mapa {
-  margin: 8px 0 0;
+/* El título y el selector del destino son los de «¿Dónde entregamos?» en Alimentos Preparados. */
+.donde {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-heading);
+  font-weight: 700;
+  font-size: 15px;
+  color: var(--ink);
+  margin: 0 0 10px;
+}
+
+.donde img {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+}
+
+.elegir-mapa + .donde {
+  margin-top: 14px;
+}
+
+.lugar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin: 0;
+  padding: 11px 12px;
+  background: var(--cream-2);
+  border: 1.5px solid var(--line);
+  border-radius: 11px;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.lugar img {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+}
+
+.lugar-texto {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-body);
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.lugar-texto.vacio {
+  color: var(--muted);
+}
+
+.flecha {
+  display: block;
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.15s ease;
+}
+
+.flecha.abierta {
+  transform: rotate(90deg);
+}
+
+/* El botón recupera el margen que el mapa le quita al bloque. */
+.listo {
+  display: block;
+  width: calc(100% - 32px);
+  margin: 6px 16px 0;
 }
 
 /* Los dos botones de la recogida en una fila; si no caben, el segundo baja. */
@@ -530,10 +634,6 @@ function lineaRecta(a: Punto, b: Punto): number {
  */
 .elegir-mapa {
   margin: 10px -16px 0;
-}
-
-.elegir-mapa + .form-label {
-  margin-top: 14px;
 }
 
 .elegir-mapa :deep(.map-wrap) {

@@ -11,9 +11,10 @@
  * medida del mockup y las vistas de administración con tablas se ensanchan.
  */
 import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import CarritoWidget from '@/components/CarritoWidget.vue'
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     /** Título que se pinta en la barra superior. */
     titulo?: string
@@ -39,6 +40,11 @@ withDefaults(
      * se viene (el carrito, la Tienda) y volver es lo que se quiere hacer ahí.
      */
     volverA?: string
+    /**
+     * «Regresar» vuelve a la página anterior del historial; `volverA` solo se
+     * usa si no la hay dentro de la app (se entró con el enlace directo).
+     */
+    volverAtras?: boolean
   }>(),
   {
     titulo: '',
@@ -48,10 +54,25 @@ withDefaults(
     conDrawer: true,
     conCarrito: false,
     volverA: '',
+    volverAtras: false,
   },
 )
 
 const emit = defineEmits<{ (e: 'menu'): void }>()
+
+const router = useRouter()
+
+/**
+ * Con `volverAtras` se regresa con el historial para caer justo donde se
+ * estaba (el Home, la Tienda…). Vue Router deja en `history.state.back` la
+ * ruta anterior de la app; si está vacía se llegó por enlace directo y
+ * `back()` sacaría al usuario de la app, así que se va a `volverA`.
+ */
+function regresar() {
+  const anterior = (window.history.state as { back?: string | null } | null)?.back
+  if (anterior) router.back()
+  else router.push(props.volverA)
+}
 
 /**
  * La cinta de iconos se esconde al bajar y vuelve al subir.
@@ -159,7 +180,13 @@ onBeforeUnmount(() => {
     <div class="app-column" :style="{ '--alto-nav': `${altoNav}px` }">
       <header v-if="titulo" class="app-topbar">
         <!-- La salida gana a la hamburguesa: en estas pantallas se viene a hacer una cosa y volver. -->
-        <RouterLink v-if="volverA" :to="volverA" class="volver-btn">
+        <button v-if="volverA && volverAtras" type="button" class="volver-btn" @click="regresar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+            <path d="M15 5l-7 7 7 7" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <span>Regresar</span>
+        </button>
+        <RouterLink v-else-if="volverA" :to="volverA" class="volver-btn">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
             <path d="M15 5l-7 7 7 7" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
@@ -178,8 +205,13 @@ onBeforeUnmount(() => {
         </button>
         <!-- Ocupa el sitio de la hamburguesa para que el título siga centrado. -->
         <span v-else class="hueco-hamburguesa" aria-hidden="true" />
-        <!-- Sin título el h1 se queda vacío: sigue ocupando el centro y empuja el carrito a la derecha. -->
-        <h1 class="topbar-title">{{ sinTitulo ? '' : titulo }}</h1>
+        <!--
+          Sin título queda el hueco: sigue ocupando el centro y empuja el carrito
+          a la derecha. La pantalla puede mandar ahí su propio encabezado con
+          `<Teleport defer to="#topbar-titulo">` (Alimentos, título y subtítulo).
+        -->
+        <div v-if="sinTitulo" id="topbar-titulo" class="topbar-centro" />
+        <h1 v-else class="topbar-title">{{ titulo }}</h1>
 
         <!--
           El extremo derecho, frente a la hamburguesa. Tiene el mismo ancho
@@ -383,6 +415,11 @@ onBeforeUnmount(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.topbar-centro {
+  flex: 1;
+  min-width: 0;
 }
 
 /* Pegado al borde derecho, como la hamburguesa al izquierdo. */

@@ -32,6 +32,12 @@ declare module 'vue-router' {
      */
     volverA?: string
     /**
+     * «Regresar» vuelve a la página de la que se vino (el Home, la Tienda…)
+     * y no a una ruta fija. `volverA` queda como salida de respaldo para
+     * cuando no hay página anterior en la app (se abrió el enlace directo).
+     */
+    volverAtras?: boolean
+    /**
      * Pantalla de trabajo que no lleva la barra inferior (Home, Tienda,
      * Recetario…): el punto de venta es una caja, y esa cinta solo le quita
      * alto al catálogo. Se sale con «Volver al menú» o con la hamburguesa.
@@ -47,6 +53,18 @@ declare module 'vue-router' {
  * secciones de `PERMISOS_POR_ROL`; el guard de abajo comprueba que esa
  * sección esté en el menú que devolvió la API.
  */
+/**
+ * Meta común de las pantallas de servicio (envíos, trámites, servicios,
+ * recargas, alimentos): sin título en la barra y con «Regresar» a la página
+ * anterior; si no la hay, al Home, que es desde donde se llega a ellas.
+ */
+const PANTALLA_DE_SERVICIO = {
+  soloCliente: true,
+  sinTitulo: true,
+  volverA: '/',
+  volverAtras: true,
+} as const
+
 const routes: RouteRecordRaw[] = [
   {
     path: '/login',
@@ -90,36 +108,40 @@ const routes: RouteRecordRaw[] = [
     path: '/envios',
     name: 'envios',
     component: () => import('@/views/EnviosView.vue'),
-    // Las pantallas de servicio llevan el cabezal del Home tal cual: menú, naranja y carrito.
-    meta: { soloCliente: true, titulo: 'Mandados & Envíos', sinTitulo: true },
+    /*
+     * Las pantallas de servicio llevan el cabezal naranja y el carrito, pero en
+     * lugar de la hamburguesa, «Regresar»: sin él no había forma de volver a
+     * la página de la que se venía.
+     */
+    meta: { ...PANTALLA_DE_SERVICIO, titulo: 'Mandados & Envíos' },
   },
   {
     // Descarga de documentos y trámites: se piden por WhatsApp, aún sin API.
     path: '/tramites',
     name: 'tramites',
     component: () => import('@/views/TramitesView.vue'),
-    meta: { soloCliente: true, titulo: 'Trámites y Gestiones', sinTitulo: true },
+    meta: { ...PANTALLA_DE_SERVICIO, titulo: 'Trámites y Gestiones' },
   },
   {
     // Pago de servicios: solo la interfaz, todavía no cobra ni pasa por la API.
     path: '/servicios',
     name: 'servicios',
     component: () => import('@/views/ServiciosView.vue'),
-    meta: { soloCliente: true, titulo: 'Pago de Servicios', sinTitulo: true },
+    meta: { ...PANTALLA_DE_SERVICIO, titulo: 'Pago de Servicios' },
   },
   {
     // Recargas celulares: solo la interfaz, todavía no recarga ni pasa por la API.
     path: '/recargas',
     name: 'recargas',
     component: () => import('@/views/RecargasView.vue'),
-    meta: { soloCliente: true, titulo: 'Recargas Celulares', sinTitulo: true },
+    meta: { ...PANTALLA_DE_SERVICIO, titulo: 'Recargas Celulares' },
   },
   {
     // Alimentos preparados: productos de su categoría; se piden por WhatsApp.
     path: '/alimentos',
     name: 'alimentos',
     component: () => import('@/views/AlimentosView.vue'),
-    meta: { soloCliente: true, titulo: 'Alimentos Preparados', sinTitulo: true },
+    meta: { ...PANTALLA_DE_SERVICIO, titulo: 'Alimentos Preparados' },
   },
   {
     path: '/carrito',
