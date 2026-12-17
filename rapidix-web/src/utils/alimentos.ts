@@ -1,12 +1,29 @@
 import { dinero } from '@/utils/formato'
+import type { SubgrupoAlimento } from '@/api/tipos'
 
 /**
- * Días, horarios y mensaje de un pedido de Alimentos Preparados.
+ * Subgrupos, días, horarios y mensaje de un pedido de Alimentos Preparados.
  *
- * El pedido todavía no pasa por la API: se manda escrito por WhatsApp y el
- * negocio lo atiende a mano. Por eso los importes se suman aquí, con los precios
- * de ejemplo; cuando los platillos sean productos, el total lo dará el backend.
+ * El pedido no se guarda en la API: se manda escrito por WhatsApp y el negocio
+ * lo atiende a mano. Los importes sí los pone la API; aquí no se suma nada.
  */
+
+/** La categoría cuyos productos son platillos. La siembra el backend con este nombre. */
+export const CATEGORIA_ALIMENTOS = 'Alimentos Preparados'
+
+/** Compara como el backend: sin mayúsculas ni espacios de sobra. */
+export function esCategoriaAlimentos(categoria: string): boolean {
+  return categoria.trim().replace(/\s+/g, ' ').toLowerCase() === CATEGORIA_ALIMENTOS.toLowerCase()
+}
+
+/** En el orden de las pestañas; el panel ofrece las mismas en el alta. */
+export const SUBGRUPOS: { valor: SubgrupoAlimento; etiqueta: string }[] = [
+  { valor: 'COMIDA', etiqueta: 'Comida' },
+  { valor: 'DESAYUNOS', etiqueta: 'Desayunos' },
+  { valor: 'LUNCH', etiqueta: 'Lunch' },
+  { valor: 'SNACKS', etiqueta: 'Snacks' },
+  { valor: 'BEBIDAS', etiqueta: 'Bebidas' },
+]
 
 /** Se entrega de 7 de la mañana a 4 de la tarde, en rangos de media hora. */
 const APERTURA_MIN = 7 * 60
@@ -73,9 +90,10 @@ export function diasDeEntrega(ahora: Date): DiaEntrega[] {
 export interface LineaComanda {
   id: string
   nombre: string
-  imagen: string
+  imagen: string | null
   cantidad: number
-  importe: number
+  /** Lo que dice la API. `null` mientras responde. */
+  importe: number | null
 }
 
 export interface ComandaDelDia {
@@ -83,14 +101,11 @@ export interface ComandaDelDia {
   lineas: LineaComanda[]
 }
 
-export function totalDe(comanda: ComandaDelDia[]): number {
-  return comanda.reduce((suma, d) => suma + d.lineas.reduce((s, l) => s + l.importe, 0), 0)
-}
-
 /** La orden como le llega al negocio. Los asteriscos son las negritas de WhatsApp. */
 export function mensajeDeAlimentos(pedido: {
   cliente?: string | null
   comanda: ComandaDelDia[]
+  total: number
   direccion: string
   punto: { lat: number; lng: number } | null
   horario: string
@@ -99,7 +114,8 @@ export function mensajeDeAlimentos(pedido: {
   if (pedido.cliente) lineas.push(`Cliente: ${pedido.cliente}`)
   for (const { dia, lineas: platillos } of pedido.comanda) {
     lineas.push('', `*${dia.etiqueta}* (${dia.clave.split('-').reverse().join('/')})`)
-    for (const p of platillos) lineas.push(`${p.cantidad} × ${p.nombre} = ${dinero(p.importe)}`)
+    for (const p of platillos)
+      lineas.push(`${p.cantidad} × ${p.nombre} = ${dinero(p.importe ?? 0)}`)
   }
   lineas.push('', `Entregar en: ${pedido.direccion}`)
   // La dirección sale del mapa y puede no traer número: el enlace lleva al punto exacto.
@@ -107,6 +123,6 @@ export function mensajeDeAlimentos(pedido: {
     const { lat, lng } = pedido.punto
     lineas.push(`Ubicación: https://maps.google.com/?q=${lat.toFixed(6)},${lng.toFixed(6)}`)
   }
-  lineas.push(`Horario: ${pedido.horario}`, `*Total: ${dinero(totalDe(pedido.comanda))} MXN*`)
+  lineas.push(`Horario: ${pedido.horario}`, `*Total: ${dinero(pedido.total)} MXN*`)
   return lineas.join('\n')
 }

@@ -3,26 +3,34 @@
  * Alimentos Preparados: se eligen platillos por día, el lugar y el horario, y la
  * orden sale escrita por WhatsApp para que el negocio la atienda a mano.
  *
- * Los platillos son datos de ejemplo (`platillosEjemplo.ts`) hasta que se
- * conecten a los productos de Configuración, así que «Agregar» solo lleva la
- * cuenta en esta pantalla: no toca el carrito ni la API.
+ * Los platillos son los productos de la categoría Alimentos Preparados, dados de
+ * alta en el panel. «Agregar» solo lleva la cuenta en esta pantalla, no toca el
+ * carrito; los importes y el total los calcula la API.
  *
  * Los iconos están recortados del diseño que mandó el negocio.
  */
-import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { http } from '@/api/http'
 import { useAuthStore } from '@/stores/auth'
+import { useUiStore } from '@/stores/ui'
 import {
+  CATEGORIA_ALIMENTOS,
   HORARIOS,
+  SUBGRUPOS,
   diasDeEntrega,
   mensajeDeAlimentos,
-  totalDe,
   yaPaso,
   type ComandaDelDia,
 } from '@/utils/alimentos'
 import { dinero } from '@/utils/formato'
 import { crearGeocodificador } from '@/utils/geocodificacion'
 import { enlaceAlNegocio } from '@/utils/whatsapp'
-import { PLATILLOS_EJEMPLO, type Subgrupo } from './platillosEjemplo'
+import type {
+  CategoriaConProductos,
+  Producto,
+  SubgrupoAlimento,
+  ValoracionAlimentos,
+} from '@/api/tipos'
 import iconoComida from '@/assets/servicios/alimentos/comida.png'
 import iconoDesayunos from '@/assets/servicios/alimentos/desayunos.png'
 import iconoLunch from '@/assets/servicios/alimentos/lunch.png'
@@ -36,19 +44,50 @@ import iconoComanda from '@/assets/servicios/alimentos/comanda.png'
 import iconoCarrito from '@/assets/servicios/alimentos/carrito.png'
 import iconoWhatsapp from '@/assets/servicios/alimentos/whatsapp.png'
 
-const PESTANAS: { clave: Subgrupo; etiqueta: string; icono: string }[] = [
-  { clave: 'comida', etiqueta: 'Comida', icono: iconoComida },
-  { clave: 'desayunos', etiqueta: 'Desayunos', icono: iconoDesayunos },
-  { clave: 'lunch', etiqueta: 'Lunch', icono: iconoLunch },
-  { clave: 'snacks', etiqueta: 'Snacks', icono: iconoSnacks },
-  { clave: 'bebidas', etiqueta: 'Bebidas', icono: iconoBebidas },
-]
+const ICONOS: Record<SubgrupoAlimento, string> = {
+  COMIDA: iconoComida,
+  DESAYUNOS: iconoDesayunos,
+  LUNCH: iconoLunch,
+  SNACKS: iconoSnacks,
+  BEBIDAS: iconoBebidas,
+}
 
 const auth = useAuthStore()
+const ui = useUiStore()
 
-const subgrupo = ref<Subgrupo>('comida')
+// --- Platillos ---
 
-const platillos = computed(() => PLATILLOS_EJEMPLO.filter((p) => p.subgrupo === subgrupo.value))
+const productos = ref<Producto[]>([])
+const cargando = ref(true)
+/** La API falló: es distinto de «no hay platillos». */
+const fallo = ref(false)
+
+async function cargar(): Promise<void> {
+  cargando.value = true
+  fallo.value = false
+  try {
+    const grupos = await http.get<CategoriaConProductos[]>('/productos', {
+      query: { categoria: CATEGORIA_ALIMENTOS },
+    })
+    productos.value = grupos.flatMap((g) => g.productos)
+  } catch {
+    fallo.value = true
+  } finally {
+    cargando.value = false
+  }
+}
+onMounted(cargar)
+
+const subgrupo = ref<SubgrupoAlimento>('COMIDA')
+
+/** Los agotados van al final, como en la Tienda. */
+const platillos = computed(() =>
+  productos.value
+    .filter((p) => p.subgrupo === subgrupo.value)
+    .sort((a, b) => Number(a.agotado) - Number(b.agotado)),
+)
+
+const nombrePestana = computed(() => SUBGRUPOS.find((s) => s.valor === subgrupo.value)?.etiqueta)
 
 // --- ¿Cuándo lo necesitas? ---
 
@@ -72,17 +111,93 @@ function fijar(id: string, cantidad: number): void {
   pedidos.value[diaActivo.value] = delDia
 }
 
-/** Lo pedido en cada día, con el importe de cada platillo. */
+/** Lo que se le pide valorar a la API: los días que cuentan, con sus platillos. */
+const porValorar = computed(() =>
+  dias
+    .filter((dia) => modo.value === 'semana' || dia.clave === diaActivo.value)
+    .map((dia) => ({
+      fecha: dia.clave,
+      items: Object.entries(pedidos.value[dia.clave] ?? {}).map(([productoId, cantidad]) => ({
+        productoId,
+        cantidad,
+      })),
+    }))
+    .filter((d) => d.items.length > 0),
+)
+const clavePedido = computed(() => JSON.stringify(porValorar.value))
+
+/** La última respuesta y el pedido al que corresponde. */
+const valoracion = ref<{ clave: string; datos: ValoracionAlimentos } | null>(null)
+const errorTotal = ref(false)
+
+/** Solo si es de lo que hay en pantalla: entre un «+» y la respuesta, el total es el de antes. */
+const vigente = computed(() =>
+  valoracion.value?.clave === clavePedido.value ? valoracion.value.datos : null,
+)
+const total = computed(() => (porValorar.value.length === 0 ? 0 : (vigente.value?.total ?? null)))
+
+async function valorar(): Promise<void> {
+  const clave = clavePedido.value
+  const enviados = porValorar.value
+  errorTotal.value = false
+  if (enviados.length === 0) return
+  try {
+    const datos = await http.post<ValoracionAlimentos>('/carrito/alimentos', { dias: enviados })
+    // Cambió mientras respondía: ya va otra petición con lo nuevo.
+    if (clave !== clavePedido.value) return
+    valoracion.value = { clave, datos }
+    if (datos.avisos.length > 0) quitarNoDisponibles(enviados, datos)
+  } catch {
+    if (clave === clavePedido.value) errorTotal.value = true
+  }
+}
+
+/**
+ * Lo que se agotó o se borró mientras armaba el pedido sale de él con su aviso:
+ * mandarlo por WhatsApp sería pedir algo que no hay. Se vuelve a leer el
+ * catálogo para que la tarjeta diga «Agotado».
+ */
+function quitarNoDisponibles(enviados: typeof porValorar.value, datos: ValoracionAlimentos): void {
+  for (const [i, dia] of enviados.entries()) {
+    const quedan = new Set(datos.dias[i]?.items.map((item) => item.productoId))
+    pedidos.value[dia.fecha] = Object.fromEntries(
+      dia.items.filter((x) => quedan.has(x.productoId)).map((x) => [x.productoId, x.cantidad]),
+    )
+  }
+  for (const aviso of datos.avisos) ui.error(aviso)
+  void cargar()
+}
+
+/** Se espera a que deje de tocar el «+» para no hacer una petición por pieza. */
+let espera: ReturnType<typeof setTimeout> | undefined
+watch(clavePedido, () => {
+  clearTimeout(espera)
+  errorTotal.value = false
+  espera = setTimeout(valorar, 300)
+})
+onBeforeUnmount(() => clearTimeout(espera))
+
+/** Lo pedido en cada día, con el importe que dio la API. */
 const porDia = computed<ComandaDelDia[]>(() =>
-  dias.map((dia) => ({
-    dia,
-    lineas: PLATILLOS_EJEMPLO.flatMap((p) => {
-      const cantidad = pedidos.value[dia.clave]?.[p.id] ?? 0
-      if (!cantidad) return []
-      const { id, nombre, imagen } = p
-      return [{ id, nombre, imagen, cantidad, importe: p.precio * cantidad }]
-    }),
-  })),
+  dias.map((dia) => {
+    const importes = vigente.value?.dias.find((d) => d.fecha === dia.clave)?.items
+    return {
+      dia,
+      lineas: productos.value.flatMap((p) => {
+        const cantidad = pedidos.value[dia.clave]?.[p.id] ?? 0
+        if (!cantidad) return []
+        return [
+          {
+            id: p.id,
+            nombre: p.nombre,
+            imagen: p.imagenUrl,
+            cantidad,
+            importe: importes?.find((i) => i.productoId === p.id)?.importe ?? null,
+          },
+        ]
+      }),
+    }
+  }),
 )
 
 /** Lo que se pide de verdad: en «Pedido único» solo cuenta el día elegido. */
@@ -91,8 +206,6 @@ const comanda = computed(() =>
     (d) => d.lineas.length > 0 && (modo.value === 'semana' || d.dia.clave === diaActivo.value),
   ),
 )
-
-const total = computed(() => totalDe(comanda.value))
 
 /** Los siete días como se pintan; en «Pedido único» los demás salen vacíos. */
 const tarjetasDia = computed(() =>
@@ -192,12 +305,13 @@ const faltantes = computed(() =>
 )
 
 const enlacePedido = computed(() =>
-  faltantes.value.length > 0
+  faltantes.value.length > 0 || total.value === null
     ? null
     : enlaceAlNegocio(
         mensajeDeAlimentos({
           cliente: auth.usuario?.nombre,
           comanda: comanda.value,
+          total: total.value,
           direccion: direccion.value.trim(),
           punto: punto.value,
           horario: HORARIOS.find((h) => h.inicio === horario.value)?.etiqueta ?? '',
@@ -208,7 +322,7 @@ const enlacePedido = computed(() =>
 // Las filas de la pestaña anterior no deben quedar a media pista al volver.
 const pista = ref<HTMLElement | null>(null)
 
-function elegir(clave: Subgrupo): void {
+function elegir(clave: SubgrupoAlimento): void {
   subgrupo.value = clave
   pista.value?.scrollTo({ left: 0 })
 }
@@ -223,29 +337,52 @@ function elegir(clave: Subgrupo): void {
 
     <div class="pestanas" role="tablist" aria-label="Subgrupo">
       <button
-        v-for="pestana in PESTANAS"
-        :key="pestana.clave"
+        v-for="pestana in SUBGRUPOS"
+        :key="pestana.valor"
         type="button"
         role="tab"
         class="pestana"
-        :class="{ activa: subgrupo === pestana.clave }"
-        :aria-selected="subgrupo === pestana.clave"
-        @click="elegir(pestana.clave)"
+        :class="{ activa: subgrupo === pestana.valor }"
+        :aria-selected="subgrupo === pestana.valor"
+        @click="elegir(pestana.valor)"
       >
-        <img :src="pestana.icono" alt="" />
+        <img :src="ICONOS[pestana.valor]" alt="" />
         {{ pestana.etiqueta }}
       </button>
     </div>
 
-    <div ref="pista" class="platillos" role="tabpanel">
-      <article v-for="platillo in platillos" :key="platillo.id" class="platillo">
-        <img class="foto" :src="platillo.imagen" :alt="platillo.nombre" />
+    <div v-if="cargando && productos.length === 0" class="platillos" aria-hidden="true">
+      <div v-for="n in 3" :key="n" class="platillo esqueleto" />
+    </div>
+    <div v-else-if="fallo && productos.length === 0" class="empty-block">
+      No pudimos cargar los platillos.
+      <button type="button" class="btn-secondary reintentar" @click="cargar">Reintentar</button>
+    </div>
+    <p v-else-if="platillos.length === 0" class="empty-block">
+      Todavía no hay platillos en {{ nombrePestana }}.
+    </p>
+    <div v-else ref="pista" class="platillos" role="tabpanel">
+      <article
+        v-for="platillo in platillos"
+        :key="platillo.id"
+        class="platillo"
+        :class="{ agotado: platillo.agotado }"
+      >
+        <!-- Sin foto el recuadro queda vacío, como en la Tienda. -->
+        <img
+          v-if="platillo.imagenUrl"
+          class="foto"
+          :src="platillo.imagenUrl"
+          :alt="platillo.nombre"
+        />
+        <div v-else class="foto" />
         <div class="cuerpo">
           <p class="nombre">{{ platillo.nombre }}</p>
-          <p class="descripcion">{{ platillo.descripcion }}</p>
-          <p class="precio">{{ dinero(platillo.precio) }} <span class="moneda">MXN</span></p>
+          <p v-if="platillo.descripcion" class="descripcion">{{ platillo.descripcion }}</p>
+          <p class="precio">{{ dinero(platillo.precioVenta) }} <span class="moneda">MXN</span></p>
 
-          <div v-if="cantidades[platillo.id]" class="stepper">
+          <p v-if="platillo.agotado" class="agregar sin-existencia">Agotado</p>
+          <div v-else-if="cantidades[platillo.id]" class="stepper">
             <button
               type="button"
               class="menos"
@@ -319,7 +456,7 @@ function elegir(clave: Subgrupo): void {
               </svg>
             </span>
           </span>
-          <img v-if="lineas[0]" class="dia-foto" :src="lineas[0].imagen" alt="" />
+          <img v-if="lineas[0]?.imagen" class="dia-foto" :src="lineas[0].imagen" alt="" />
           <span v-else class="dia-foto" />
           <span class="dia-platillo">{{ lineas[0]?.nombre ?? 'Sin elegir' }}</span>
           <span v-if="lineas.length > 1" class="dia-mas">+{{ lineas.length - 1 }} más</span>
@@ -399,12 +536,16 @@ function elegir(clave: Subgrupo): void {
         <p class="comanda-dia">{{ dia.etiqueta }}</p>
         <p v-for="linea in lineas" :key="linea.id" class="comanda-linea">
           <span>{{ linea.cantidad }} × {{ linea.nombre }}</span>
-          <span>{{ dinero(linea.importe) }}</span>
+          <span>{{ linea.importe === null ? '…' : dinero(linea.importe) }}</span>
         </p>
       </template>
       <p class="comanda-total">
         <span>Total:</span>
-        <strong>{{ dinero(total) }} <span class="moneda">MXN</span></strong>
+        <strong>{{ total === null ? '…' : dinero(total) }} <span class="moneda">MXN</span></strong>
+      </p>
+      <p v-if="errorTotal" class="nota" role="alert">
+        No pudimos calcular el total.
+        <button type="button" class="btn-secondary reintentar" @click="valorar">Reintentar</button>
       </p>
     </section>
 
@@ -589,6 +730,32 @@ function elegir(clave: Subgrupo): void {
 .moneda {
   font-size: 10px;
   font-weight: 700;
+}
+
+/* Apagado como en la Tienda: se ve que existe, pero no se puede pedir. */
+.platillo.agotado .foto,
+.platillo.agotado .nombre,
+.platillo.agotado .descripcion,
+.platillo.agotado .precio {
+  filter: grayscale(100%);
+  opacity: 0.5;
+}
+
+.agregar.sin-existencia {
+  line-height: 32px;
+  margin-bottom: 0;
+  color: var(--muted);
+  cursor: default;
+}
+
+.esqueleto {
+  height: 240px;
+  background: var(--cream-2);
+}
+
+.reintentar {
+  display: block;
+  margin: 10px auto 0;
 }
 
 .agregar,
@@ -976,6 +1143,14 @@ function elegir(clave: Subgrupo): void {
   width: 30px;
   height: 30px;
   object-fit: contain;
+}
+
+/* En una línea: con el ancho justo del teléfono la flecha se caía al renglón de abajo. */
+.confirmar {
+  gap: 6px;
+  padding: 8px;
+  font-size: 12px;
+  white-space: nowrap;
 }
 
 .confirmar img {

@@ -177,6 +177,21 @@ export class SubtotalCarritoBodyDto extends LineasCarritoDto {
   tiendaId?: string;
 }
 
+/** Lo que se pide para un dia de entrega. */
+export class DiaAlimentosDto extends LineasCarritoDto {
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'La fecha no es válida' })
+  fecha: string;
+}
+
+/** Cuerpo de POST /carrito/alimentos: como mucho, un pedido por dia de la semana. */
+export class ValorarAlimentosDto {
+  @IsArray()
+  @ArrayMaxSize(7, { message: 'Se pueden pedir como máximo siete días' })
+  @ValidateNested({ each: true })
+  @Type(() => DiaAlimentosDto)
+  dias: DiaAlimentosDto[];
+}
+
 export class ValidarCuponDto {
   @IsString()
   @Matches(/^[A-Za-z0-9]{4,12}$/, { message: 'El código de cupón no es válido' })

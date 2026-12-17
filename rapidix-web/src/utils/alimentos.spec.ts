@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { HORARIOS, diasDeEntrega, mensajeDeAlimentos, yaPaso } from './alimentos'
+import {
+  HORARIOS,
+  diasDeEntrega,
+  esCategoriaAlimentos,
+  mensajeDeAlimentos,
+  yaPaso,
+} from './alimentos'
+
+it('reconoce la categoría sin importar mayúsculas ni espacios', () => {
+  expect(esCategoriaAlimentos(' alimentos  PREPARADOS ')).toBe(true)
+  expect(esCategoriaAlimentos('Alimentos')).toBe(false)
+})
 
 describe('horarios de entrega', () => {
   it('van de 7 AM a 4 PM cada media hora', () => {
@@ -30,13 +41,14 @@ describe('días de entrega', () => {
 
 it('el mensaje lleva cada día, el punto exacto y el total', () => {
   const [jueves, viernes] = diasDeEntrega(new Date(2026, 11, 17, 9, 0))
-  const linea = { id: 'a', nombre: 'Bistec', imagen: '', cantidad: 2, importe: 190 }
+  const linea = { id: 'a', nombre: 'Bistec', imagen: null, cantidad: 2, importe: 190 }
   const mensaje = mensajeDeAlimentos({
     cliente: 'Ana',
     comanda: [
       { dia: jueves!, lineas: [linea] },
       { dia: viernes!, lineas: [{ ...linea, nombre: 'Ensalada', cantidad: 1, importe: 70 }] },
     ],
+    total: 260,
     direccion: 'Av. Principal 123',
     punto: { lat: 18.1, lng: -94.4 },
     horario: '1:30 – 2:00 PM',

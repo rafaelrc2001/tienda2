@@ -17,8 +17,16 @@ import SkeletonList from '@/components/SkeletonList.vue'
 import SubidorImagen from '@/components/SubidorImagen.vue'
 import SelectorClaveSat from '@/components/SelectorClaveSat.vue'
 import { nombreRol, ROLES, TASAS_IVA } from './etiquetas'
+import { SUBGRUPOS, esCategoriaAlimentos } from '@/utils/alimentos'
 import { limiteSuperior, moverPiso, moverTecho, sinValor, type FilaEscalon } from './rangos'
-import type { CategoriaConProductos, Escalon, Producto, RolProducto, TasaIva } from '@/api/tipos'
+import type {
+  CategoriaConProductos,
+  Escalon,
+  Producto,
+  RolProducto,
+  SubgrupoAlimento,
+  TasaIva,
+} from '@/api/tipos'
 
 const props = defineProps<{ activa: boolean }>()
 
@@ -32,6 +40,8 @@ const CAMPOS = [
   'precioVenta',
   'claveProdServ',
   'claveUnidad',
+  'descripcion',
+  'subgrupo',
 ] as const
 
 interface FilaImportacion {
@@ -139,7 +149,16 @@ const formulario = ref({
   tasaIva: '' as TasaIva | '',
   claveProdServ: '',
   claveUnidad: '',
+  /** Solo se capturan y viajan en la categoría Alimentos Preparados. */
+  descripcion: '',
+  subgrupo: '' as SubgrupoAlimento | '',
 })
+
+const esAlimento = computed(() => esCategoriaAlimentos(formulario.value.categoria))
+
+function nombreSubgrupo(subgrupo: SubgrupoAlimento): string {
+  return SUBGRUPOS.find((s) => s.valor === subgrupo)?.etiqueta ?? subgrupo
+}
 
 const gruposVisibles = computed<CategoriaConProductos[]>(() => {
   const termino = busqueda.value.trim().toLowerCase()
@@ -211,6 +230,8 @@ function abrirAlta(): void {
     tasaIva: '',
     claveProdServ: '',
     claveUnidad: '',
+    descripcion: '',
+    subgrupo: '',
   }
   errores.value = {}
   erroresGenerales.value = []
@@ -232,6 +253,8 @@ function abrirEdicion(producto: Producto): void {
     tasaIva: producto.tasaIva ?? '',
     claveProdServ: producto.claveProdServ ?? '',
     claveUnidad: producto.claveUnidad ?? '',
+    descripcion: producto.descripcion ?? '',
+    subgrupo: producto.subgrupo ?? '',
   }
   errores.value = {}
   erroresGenerales.value = []
@@ -265,13 +288,23 @@ function cuerpo(): Record<string, unknown> {
   // También viaja vacía: omitirla en el PATCH deja la imagen anterior, y así es
   // como se le quita la foto a un producto.
   datos.imagenUrl = formulario.value.imagenUrl.trim()
+  // En otra categoría no viajan y la API los vacía. La descripción va aunque
+  // esté vacía, que es como se quita; sin subgrupo es la API quien lo reclama.
+  if (esAlimento.value) {
+    datos.descripcion = formulario.value.descripcion.trim()
+    if (formulario.value.subgrupo) datos.subgrupo = formulario.value.subgrupo
+  }
   return datos
 }
 
 async function guardar(): Promise<void> {
-  guardando.value = true
   errores.value = {}
   erroresGenerales.value = []
+  if (esAlimento.value && !formulario.value.subgrupo) {
+    errores.value = { subgrupo: 'Elige el subgrupo del platillo.' }
+    return
+  }
+  guardando.value = true
   try {
     if (editando.value) {
       await http.patch(`/admin/productos/${editando.value.id}`, cuerpo())
@@ -465,6 +498,14 @@ const filasConError = computed(() => resumen.value?.filas.filter((f) => f.estado
                 SAT {{ [producto.claveProdServ, producto.claveUnidad].filter(Boolean).join(' · ') }}
               </span>
             </p>
+            <!-- Un platillo sin subgrupo (p. ej. subido por Excel) no sale en ninguna pestaña. -->
+            <p v-if="esCategoriaAlimentos(producto.categoria)" class="detalle">
+              <span v-if="producto.subgrupo" class="escalon">{{
+                nombreSubgrupo(producto.subgrupo)
+              }}</span>
+              <span v-else class="escalon sin-iva">Sin subgrupo: no se muestra al cliente</span>
+              {{ producto.descripcion }}
+            </p>
             <p class="saldo">
               {{ producto.aptInventario }} para venta
               <span v-if="producto.inventario !== producto.aptInventario">
@@ -539,6 +580,32 @@ const filasConError = computed(() => resumen.value?.filas.filter((f) => f.estado
         </datalist>
         <p v-if="errores.categoria" class="form-error">{{ errores.categoria }}</p>
         <p class="form-hint">Si la categoría no existe se da de alta sola en el catálogo.</p>
+
+        <template v-if="esAlimento">
+          <label class="form-label" for="pr-subgrupo">Subgrupo</label>
+          <select
+            id="pr-subgrupo"
+            v-model="formulario.subgrupo"
+            class="form-input"
+            :class="{ 'is-invalid': errores.subgrupo }"
+            @change="delete errores.subgrupo"
+          >
+            <option value="" disabled>Elige dónde se muestra</option>
+            <option v-for="s in SUBGRUPOS" :key="s.valor" :value="s.valor">{{ s.etiqueta }}</option>
+          </select>
+          <p v-if="errores.subgrupo" class="form-error">{{ errores.subgrupo }}</p>
+
+          <label class="form-label" for="pr-descripcion">Descripción</label>
+          <input
+            id="pr-descripcion"
+            v-model="formulario.descripcion"
+            class="form-input"
+            maxlength="80"
+            placeholder="Arroz, frijoles y ensalada"
+            :class="{ 'is-invalid': errores.descripcion }"
+          />
+          <p v-if="errores.descripcion" class="form-error">{{ errores.descripcion }}</p>
+        </template>
 
         <label class="form-label" for="pr-unidad">Unidad</label>
         <input id="pr-unidad" v-model="formulario.unidad" class="form-input" placeholder="kg" />

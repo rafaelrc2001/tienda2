@@ -4,11 +4,13 @@ import {
   PrevisualizacionCarritoDto,
   ResultadoCupon,
   SubtotalCarritoDto,
+  ValoracionAlimentosDto,
 } from './carrito.service';
 import {
   PrevisualizarCarritoDto,
   SubtotalCarritoBodyDto,
   ValidarCuponDto,
+  ValorarAlimentosDto,
 } from './dto/carrito.dto';
 import { UsuarioActual } from '../auth/usuario-actual.decorator';
 import { Public } from '../auth/public.decorator';
@@ -55,6 +57,24 @@ export class CarritoController {
   @HttpCode(HttpStatus.OK)
   subtotal(@Body() dto: SubtotalCarritoBodyDto): Promise<SubtotalCarritoDto> {
     return this.carrito.subtotalDe(dto.items, dto.tiendaId);
+  }
+
+  /**
+   * Lo que cuesta un pedido de Alimentos Preparados, dia por dia.
+   *
+   * La orden se manda por WhatsApp y no crea pedido; aun asi el total lo dice
+   * la API, para que el negocio reciba el mismo importe que tiene el catalogo.
+   */
+  @Post('alimentos')
+  @HttpCode(HttpStatus.OK)
+  alimentos(
+    @UsuarioActual() usuario: UsuarioAutenticado,
+    @Body() dto: ValorarAlimentosDto,
+  ): Promise<ValoracionAlimentosDto> {
+    if (usuario.rol !== ROL_CLIENTE) {
+      throw new ForbiddenException('Solo un cliente puede pedir alimentos preparados.');
+    }
+    return this.carrito.valorarAlimentos(dto.dias);
   }
 
   /**

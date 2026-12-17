@@ -1,8 +1,9 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma, Producto, RolProducto, TasaIva } from '@prisma/client';
+import { Prisma, Producto, RolProducto, SubgrupoAlimento, TasaIva } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CatalogoSatService } from '../facturacion/catalogo-sat.service';
 import { TiendasService } from '../tiendas/tiendas.service';
+import { CamposAlimento, camposAlimento } from './alimentos';
 import { CategoriasService } from './categorias.service';
 import { escalonesAColumnas, escalonesDe, validarEscalones } from './precios';
 import {
@@ -45,6 +46,10 @@ export interface ProductoDto {
   claveProdServ: string | null;
   /** c_ClaveUnidad del SAT. `null` = se deduce de `unidad`. */
   claveUnidad: string | null;
+  /** Texto breve del platillo. Null fuera de Alimentos Preparados. */
+  descripcion: string | null;
+  /** Pestana de Alimentos Preparados donde sale. Null en las demas categorias. */
+  subgrupo: SubgrupoAlimento | null;
 }
 
 export interface CategoriaConProductos {
@@ -91,6 +96,8 @@ export class CatalogoService {
       tasaIva: p.tasaIva,
       claveProdServ: p.claveProdServ,
       claveUnidad: p.claveUnidad,
+      descripcion: p.descripcion,
+      subgrupo: p.subgrupo,
     };
   }
 
@@ -101,6 +108,16 @@ export class CatalogoService {
   ): void {
     const motivo = validarEscalones(precioVenta, escalones);
     if (motivo) throw new BadRequestException(motivo);
+  }
+
+  /** `descripcion` y `subgrupo` como deben quedar, o 400 si al platillo le falta el subgrupo. */
+  private static exigirAlimento(
+    categoria: string,
+    campos: Partial<CamposAlimento>,
+  ): CamposAlimento {
+    const r = camposAlimento(categoria, campos);
+    if ('motivo' in r) throw new BadRequestException(r.motivo);
+    return r;
   }
 
   /**
@@ -179,6 +196,7 @@ export class CatalogoService {
     const escalones = dto.escalones ?? [];
     CatalogoService.exigirEscalones(dto.precioVenta, escalones);
     const clavesSat = this.clavesSat(dto);
+    const alimento = CatalogoService.exigirAlimento(dto.categoria, dto);
 
     const categoriaId = await this.categorias.resolver(dto.categoria);
     const producto = await this.prisma.producto.create({
@@ -195,6 +213,7 @@ export class CatalogoService {
         ...(dto.aplicaCashback !== undefined && { aplicaCashback: dto.aplicaCashback }),
         ...(dto.tasaIva !== undefined && { tasaIva: dto.tasaIva }),
         ...clavesSat,
+        ...alimento,
       },
       include: { categoria: { select: { nombre: true } } },
     });
@@ -216,6 +235,18 @@ export class CatalogoService {
 
     const clavesSat = this.clavesSat(dto);
 
+    // Se decide con la categoria que va a quedar: sacar un platillo de
+    // Alimentos Preparados le quita los dos campos aunque no lleguen. Un PATCH
+    // que no toca nada de esto no se rechaza por un subgrupo que ya faltaba.
+    const tocaAlimento =
+      dto.categoria !== undefined || dto.descripcion !== undefined || dto.subgrupo !== undefined;
+    const alimento = tocaAlimento
+      ? CatalogoService.exigirAlimento(dto.categoria ?? actual.categoria, {
+          descripcion: dto.descripcion ?? actual.descripcion,
+          subgrupo: dto.subgrupo ?? actual.subgrupo,
+        })
+      : {};
+
     const categoriaId =
       dto.categoria !== undefined ? await this.categorias.resolver(dto.categoria) : undefined;
     const producto = await this.prisma.producto.update({
@@ -233,6 +264,7 @@ export class CatalogoService {
         ...(dto.aplicaCashback !== undefined && { aplicaCashback: dto.aplicaCashback }),
         ...(dto.tasaIva !== undefined && { tasaIva: dto.tasaIva }),
         ...clavesSat,
+        ...alimento,
       },
       include: { categoria: { select: { nombre: true } } },
     });

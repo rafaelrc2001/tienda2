@@ -115,7 +115,7 @@ const routes: RouteRecordRaw[] = [
     meta: { soloCliente: true, titulo: 'Recargas Celulares', sinTitulo: true },
   },
   {
-    // Alimentos preparados: platillos de ejemplo, aún sin productos ni pedidos en la API.
+    // Alimentos preparados: productos de su categoría; se piden por WhatsApp.
     path: '/alimentos',
     name: 'alimentos',
     component: () => import('@/views/AlimentosView.vue'),
