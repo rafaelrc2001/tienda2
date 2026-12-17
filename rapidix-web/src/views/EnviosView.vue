@@ -2,7 +2,7 @@
 /**
  * Envíos y mandados: cotizador básico.
  *
- * El cliente escribe dónde se recoge y dónde se entrega, elige el tipo de
+ * El cliente marca en el mapa dónde se recoge y dónde se entrega, elige el tipo de
  * paquete y ve un total estimado: kilómetros × $15. «Cotizar y pedir envío»
  * abre WhatsApp con esos datos para que el negocio lo atienda a mano.
  *
@@ -70,18 +70,18 @@ interface PuntoFijado {
 }
 
 /**
- * Recogida fijada con «mi ubicación actual» o en el mapa: así no se vuelve a
- * buscar un texto que salió de esas mismas coordenadas.
+ * Recogida fijada en el mapa: así no se vuelve a buscar un texto que salió de
+ * esas mismas coordenadas.
  */
 const recogidaFija = ref<PuntoFijado | null>(null)
-const ubicando = ref(false)
 
 /** El destino que el cliente marcó en el mapa, con el texto que se le puso. */
 const entregaMapa = ref<PuntoFijado | null>(null)
-/** Se tocó el mapa del destino y aún no llega su dirección. */
-const buscandoEntrega = ref(false)
 
 type Campo = 'recogida' | 'entrega'
+
+/** El campo cuyo mapa se tocó y aún no llega su dirección. */
+const buscando = ref<Campo | null>(null)
 
 /** Qué campo tiene el mapa abierto. Solo uno a la vez: dos mapas no caben en el celular. */
 const mapaPara = ref<Campo | null>(null)
@@ -155,32 +155,6 @@ const enlaceWhatsapp = computed<string | null>(() => {
   return enlaceAlNegocio(lineas.join('\n'))
 })
 
-async function usarUbicacionActual(): Promise<void> {
-  if (!('geolocation' in navigator)) {
-    error.value = 'Tu navegador no comparte la ubicación. Escribe la dirección.'
-    return
-  }
-  ubicando.value = true
-  error.value = null
-  try {
-    const posicion = await new Promise<GeolocationPosition>((resolver, rechazar) =>
-      navigator.geolocation.getCurrentPosition(resolver, rechazar, {
-        enableHighAccuracy: true,
-        timeout: 15000,
-      }),
-    )
-    const punto = { lat: posicion.coords.latitude, lon: posicion.coords.longitude }
-    const texto = (await direccionDe(punto)) ?? 'Mi ubicación actual'
-    recogidaFija.value = { texto, punto }
-    recogida.value = texto
-    await calcular()
-  } catch {
-    error.value = 'No pudimos obtener tu ubicación. Revisa el permiso o escribe la dirección.'
-  } finally {
-    ubicando.value = false
-  }
-}
-
 /**
  * Ubica las dos direcciones y mide el recorrido. Corre cuando el cliente deja
  * un campo (evento `change`), no a cada tecla: Nominatim pide no pasar de una
@@ -232,10 +206,10 @@ async function elegirEnMapa(coordenadas: { lat: number; lng: number }): Promise<
   if (campo === 'recogida') puntoRecogida.value = punto
   else puntoEntrega.value = punto
   // La dirección anterior ya no es la del pin: el selector dice que se está buscando.
-  buscandoEntrega.value = campo === 'entrega'
+  buscando.value = campo
   const texto = (await direccionDe(punto)) ?? `${punto.lat.toFixed(5)}, ${punto.lon.toFixed(5)}`
   if (mio !== toqueMapa) return
-  buscandoEntrega.value = false
+  buscando.value = null
   if (campo === 'recogida') {
     recogidaFija.value = { texto, punto }
     recogida.value = texto
@@ -318,49 +292,65 @@ function lineaRecta(a: Punto, b: Punto): number {
     </header>
 
     <div class="form-block">
-      <label class="form-label" for="envio-recogida">
-        <span class="punto punto-a" aria-hidden="true" />Punto de recogida
-      </label>
+      <!--
+        La recogida y la entrega se eligen igual: un selector que despliega el
+        mapa (dentro va «Usar mi ubicación actual»). Sin mapa queda escribir.
+      -->
+      <h2 class="donde"><img :src="iconoPin" alt="" />¿Dónde recogemos?</h2>
       <input
-        id="envio-recogida"
+        v-if="mapaFallo"
         v-model="recogida"
-        class="form-input"
+        class="form-input sin-margen"
         type="text"
         autocomplete="street-address"
+        aria-label="Punto de recogida"
         placeholder="Calle, número, colonia y ciudad"
         @change="calcular"
       />
-      <!-- Las dos formas de fijar la recogida: el GPS de un toque o el pin en el mapa. -->
-      <div class="acciones-punto">
+      <template v-else>
         <button
           type="button"
-          class="ubicacion-actual"
-          :disabled="ubicando"
-          @click="usarUbicacionActual"
-        >
-          📍 {{ ubicando ? 'Buscando tu ubicación…' : 'Usar mi ubicación actual' }}
-        </button>
-        <button
-          v-if="!mapaFallo"
-          type="button"
-          class="ubicacion-actual"
+          class="lugar"
           :aria-expanded="mapaPara === 'recogida'"
           @click="alternarMapa('recogida')"
         >
-          🗺️ {{ mapaPara === 'recogida' ? 'Cerrar mapa' : 'Elegir en el mapa' }}
+          <img :src="iconoCasa" alt="" />
+          <span class="lugar-texto" :class="{ vacio: !recogida }">
+            {{
+              buscando === 'recogida'
+                ? 'Buscando la dirección…'
+                : recogida || 'Elige el lugar en el mapa'
+            }}
+          </span>
+          <svg
+            class="flecha"
+            :class="{ abierta: mapaPara === 'recogida' }"
+            viewBox="0 0 12 12"
+            aria-hidden="true"
+          >
+            <path d="M4 2l4 4-4 4" />
+          </svg>
         </button>
-      </div>
-      <div v-if="mapaPara === 'recogida' && !mapaFallo" class="elegir-mapa">
-        <MapaDireccion
-          :lat="recogidaFija?.punto.lat ?? null"
-          :lng="recogidaFija?.punto.lon ?? null"
-          :centro="centroMapa"
-          pista="Arrastra el marcador o toca el mapa donde pasamos a recoger."
-          @mover="elegirEnMapa"
-        />
-      </div>
+        <div v-if="mapaPara === 'recogida'" class="elegir-mapa">
+          <MapaDireccion
+            :lat="recogidaFija?.punto.lat ?? null"
+            :lng="recogidaFija?.punto.lon ?? null"
+            :centro="centroMapa"
+            pista="Arrastra el marcador o toca el mapa donde pasamos a recoger."
+            @mover="elegirEnMapa"
+          />
+          <button
+            v-if="puntoRecogida"
+            type="button"
+            class="btn-secondary listo"
+            @click="mapaPara = null"
+          >
+            Usar este lugar
+          </button>
+        </div>
+      </template>
 
-      <h2 class="donde"><img :src="iconoPin" alt="" />¿Dónde entregamos?</h2>
+      <h2 class="donde entrega"><img :src="iconoPin" alt="" />¿Dónde entregamos?</h2>
       <!-- Sin mapa (no cargó Leaflet) queda escribir la dirección. -->
       <input
         v-if="mapaFallo"
@@ -383,7 +373,9 @@ function lineaRecta(a: Punto, b: Punto): number {
           <img :src="iconoCasa" alt="" />
           <span class="lugar-texto" :class="{ vacio: !entrega }">
             {{
-              buscandoEntrega ? 'Buscando la dirección…' : entrega || 'Elige el lugar en el mapa'
+              buscando === 'entrega'
+                ? 'Buscando la dirección…'
+                : entrega || 'Elige el lugar en el mapa'
             }}
           </span>
           <svg
@@ -451,7 +443,7 @@ function lineaRecta(a: Punto, b: Punto): number {
         </p>
       </template>
       <p v-else class="resumen-nota">
-        Escribe la recogida y el destino para ver el total estimado ({{ dinero(PESOS_POR_KM) }} por
+        Elige la recogida y el destino para ver el total estimado ({{ dinero(PESOS_POR_KM) }} por
         km).
       </p>
 
@@ -490,23 +482,6 @@ function lineaRecta(a: Punto, b: Punto): number {
   margin: 2px 0 0;
 }
 
-.form-label {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.punto {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-
-.punto-a {
-  background: var(--sage);
-}
-
 /* 16px evita que Safari de iPhone haga zoom al enfocar el campo. */
 .form-input {
   font-size: 16px;
@@ -516,24 +491,7 @@ function lineaRecta(a: Punto, b: Punto): number {
   margin-bottom: 0;
 }
 
-.ubicacion-actual {
-  display: block;
-  margin: -4px 0 14px;
-  padding: 0;
-  background: none;
-  border: none;
-  font-family: var(--font-heading);
-  font-weight: 600;
-  font-size: 12.5px;
-  color: var(--terracotta-dark);
-  cursor: pointer;
-}
-
-.ubicacion-actual:disabled {
-  opacity: 0.6;
-}
-
-/* El título y el selector del destino son los de «¿Dónde entregamos?» en Alimentos Preparados. */
+/* Los títulos y los selectores son los de «¿Dónde entregamos?» en Alimentos Preparados. */
 .donde {
   display: flex;
   align-items: center;
@@ -551,8 +509,9 @@ function lineaRecta(a: Punto, b: Punto): number {
   object-fit: contain;
 }
 
-.elegir-mapa + .donde {
-  margin-top: 14px;
+/* Separa la entrega de la recogida, esté o no abierto el mapa de arriba. */
+.donde.entrega {
+  margin-top: 16px;
 }
 
 .lugar {
@@ -613,18 +572,6 @@ function lineaRecta(a: Punto, b: Punto): number {
   display: block;
   width: calc(100% - 32px);
   margin: 6px 16px 0;
-}
-
-/* Los dos botones de la recogida en una fila; si no caben, el segundo baja. */
-.acciones-punto {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 16px;
-  margin: -4px 0 14px;
-}
-
-.acciones-punto .ubicacion-actual {
-  margin: 0;
 }
 
 /*
