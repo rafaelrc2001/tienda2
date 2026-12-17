@@ -330,10 +330,13 @@ function elegir(clave: SubgrupoAlimento): void {
 
 <template>
   <div class="alimentos">
-    <header class="encabezado">
-      <h1 class="titulo">Alimentos Preparados</h1>
-      <p class="subtitulo">Olvídate del lunch, comida… ¡Nosotros lo resolvemos!</p>
-    </header>
+    <!-- En la barra naranja: así las categorías suben y queda sitio para tarjetas más grandes. -->
+    <Teleport defer to="#topbar-titulo">
+      <div class="encabezado">
+        <h1 class="titulo">Alimentos Preparados</h1>
+        <p class="subtitulo">Olvídate del lunch, comida… ¡Nosotros lo resolvemos!</p>
+      </div>
+    </Teleport>
 
     <div class="pestanas" role="tablist" aria-label="Subgrupo">
       <button
@@ -572,21 +575,25 @@ function elegir(clave: SubgrupoAlimento): void {
 </template>
 
 <style scoped>
+/* Va en la barra naranja (Teleport): mismo tamaño que tenía, en blanco sobre el naranja. */
 .encabezado {
-  margin: 16px 18px 12px;
+  padding: 0 6px;
+  text-align: center;
+  color: var(--white);
 }
 
 .titulo {
   font-family: var(--font-heading);
   font-weight: 700;
   font-size: 19px;
-  color: var(--ink);
+  line-height: 1.2;
   margin: 0;
 }
 
 .subtitulo {
   font-size: 13px;
-  color: var(--muted);
+  line-height: 1.3;
+  opacity: 0.9;
   margin: 2px 0 0;
 }
 
@@ -620,7 +627,7 @@ function elegir(clave: SubgrupoAlimento): void {
 
 .pestanas {
   gap: 8px;
-  padding: 2px 0 6px 18px;
+  padding: 14px 0 6px 18px;
   margin-bottom: 8px;
 }
 
@@ -673,8 +680,9 @@ function elegir(clave: SubgrupoAlimento): void {
   scroll-padding-left: 18px;
 }
 
+/* Dos tarjetas a la vista y la tercera asomando, para que se note que hay más. */
 .platillo {
-  flex: 0 0 148px;
+  flex: 0 0 180px;
   display: flex;
   flex-direction: column;
   background: var(--white);
@@ -687,7 +695,7 @@ function elegir(clave: SubgrupoAlimento): void {
 .foto {
   display: block;
   width: 100%;
-  height: 104px;
+  height: 150px;
   object-fit: cover;
   background: var(--cream-2);
 }
@@ -749,7 +757,7 @@ function elegir(clave: SubgrupoAlimento): void {
 }
 
 .esqueleto {
-  height: 240px;
+  height: 290px;
   background: var(--cream-2);
 }
 

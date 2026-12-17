@@ -74,6 +74,7 @@ watch(
     :sin-titulo="route.meta.sinTitulo === true"
     :variante="variante"
     :volver-a="volverA"
+    :volver-atras="route.meta.volverAtras === true"
     :sin-nav="route.meta.sinNav === true"
     :con-drawer="auth.autenticado"
     :con-carrito="!auth.autenticado || auth.esCliente"
