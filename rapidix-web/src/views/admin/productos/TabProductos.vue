@@ -15,6 +15,7 @@ import { useUiStore } from '@/stores/ui'
 import { precio } from '@/utils/formato'
 import SkeletonList from '@/components/SkeletonList.vue'
 import SubidorImagen from '@/components/SubidorImagen.vue'
+import SelectorCategoria from '@/components/SelectorCategoria.vue'
 import SelectorClaveSat from '@/components/SelectorClaveSat.vue'
 import { nombreRol, ROLES, TASAS_IVA } from './etiquetas'
 import { SUBGRUPOS, esCategoriaAlimentos } from '@/utils/alimentos'
@@ -566,18 +567,13 @@ const filasConError = computed(() => resumen.value?.filas.filter((f) => f.estado
         <p v-if="errores.nombre" class="form-error">{{ errores.nombre }}</p>
 
         <label class="form-label" for="pr-categoria">Categoría</label>
-        <input
+        <SelectorCategoria
           id="pr-categoria"
           v-model="formulario.categoria"
-          class="form-input"
-          list="pr-categorias"
-          autocomplete="off"
+          :opciones="categorias"
           placeholder="Elige una o escribe una nueva"
-          :class="{ 'is-invalid': errores.categoria }"
+          :invalido="!!errores.categoria"
         />
-        <datalist id="pr-categorias">
-          <option v-for="nombre in categorias" :key="nombre" :value="nombre" />
-        </datalist>
         <p v-if="errores.categoria" class="form-error">{{ errores.categoria }}</p>
         <p class="form-hint">Si la categoría no existe se da de alta sola en el catálogo.</p>
 
