@@ -393,6 +393,7 @@ model Producto {
   existenciasTienda InventarioTienda[]
   transferencias    TransferenciaItem[]
   pendientes        PedidoPendiente[]
+  lineasAlimentos   PedidoAlimentosItem[]
 
   @@index([categoriaId])
   @@map("productos")
@@ -1150,6 +1151,78 @@ model PedidoItem {
 
   @@index([pedidoId])
   @@map("pedido_items")
+}
+
+/// Como pide el cliente en la pantalla de Alimentos Preparados.
+enum ModoAlimentos {
+  /// Un solo dia.
+  UNICO
+  /// Varios dias de la semana, cada uno con sus platillos.
+  SEMANA
+}
+
+/// Pedido de Alimentos Preparados (`POST /alimentos/pedidos`).
+///
+/// Va aparte de `Pedido` a proposito: no paga en la app, no pasa por rutas,
+/// cortes, cashback ni inventario; el negocio lo atiende a mano por WhatsApp.
+/// Meterlo en `pedidos` lo haria aparecer en todos esos flujos. Se guarda para
+/// que quede constancia de lo pedido y de sus instrucciones aunque el mensaje
+/// de WhatsApp no llegue a enviarse.
+///
+/// El dueno es un cliente o un prospecto: por eso `duenioId` va sin llave
+/// foranea. Al convertirse el prospecto conserva el id, asi que sigue apuntando
+/// a la persona. Todo lo de la entrega se congela como texto.
+model PedidoAlimentos {
+  id       String @id @default(uuid())
+  /// Numero corto para citarlo en el mensaje de WhatsApp y en el panel.
+  folio    Int    @unique @default(autoincrement())
+  duenioId String
+  /// Nombre del cliente al pedir; null si su perfil no lo tenia.
+  nombreCliente String?
+
+  modo      ModoAlimentos
+  direccion String
+  lat       Float?
+  lng       Float?
+  referencia String?
+  recibe     String?
+  /// Minutos desde la medianoche en que empieza el rango, y como se leia.
+  horarioInicio Int
+  horario       String
+
+  /// Lo que suman todos los dias. Lo calcula la API, igual que en la valoracion.
+  total Decimal @db.Decimal(12, 2)
+
+  creadoEn DateTime @default(now())
+
+  items PedidoAlimentosItem[]
+
+  @@index([duenioId, creadoEn])
+  @@map("pedidos_alimentos")
+}
+
+/// Un platillo de un dia de un pedido de Alimentos. Nombre e importe se
+/// congelan como en `pedido_items`.
+model PedidoAlimentosItem {
+  id       String          @id @default(uuid())
+  pedidoId String
+  pedido   PedidoAlimentos @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+
+  /// Dia de entrega de este platillo.
+  fecha DateTime @db.Date
+
+  productoId String
+  producto   Producto @relation(fields: [productoId], references: [id])
+
+  nombre   String
+  cantidad Int
+  importe  Decimal @db.Decimal(12, 2)
+  /// "Instrucciones especiales" que escribio el cliente para este platillo.
+  instrucciones String?
+
+  @@index([pedidoId])
+  @@index([productoId])
+  @@map("pedidos_alimentos_items")
 }
 
 /// Lo que la tienda le debe al cliente de un pedido vendido sin inventario:

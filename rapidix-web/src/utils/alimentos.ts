@@ -4,8 +4,9 @@ import type { SubgrupoAlimento } from '@/api/tipos'
 /**
  * Subgrupos, días, horarios y mensaje de un pedido de Alimentos Preparados.
  *
- * El pedido no se guarda en la API: se manda escrito por WhatsApp y el negocio
- * lo atiende a mano. Los importes sí los pone la API; aquí no se suma nada.
+ * Al confirmar, el pedido se guarda en la API (`POST /alimentos/pedidos`) y
+ * luego sale escrito por WhatsApp, con su folio, para que el negocio lo atienda
+ * a mano. Los importes los pone la API; aquí no se suma nada.
  */
 
 /** La categoría cuyos productos son platillos. La siembra el backend con este nombre. */
@@ -110,6 +111,8 @@ export interface ComandaDelDia {
 
 /** La orden como le llega al negocio. Los asteriscos son las negritas de WhatsApp. */
 export function mensajeDeAlimentos(pedido: {
+  /** El número con que quedó guardado; el negocio lo busca con él en el panel. */
+  folio?: number
   cliente?: string | null
   comanda: ComandaDelDia[]
   total: number
@@ -122,6 +125,7 @@ export function mensajeDeAlimentos(pedido: {
   horario: string
 }): string {
   const lineas = ['Hola, quiero pedir alimentos preparados:']
+  if (pedido.folio !== undefined) lineas.push(`*Pedido #${pedido.folio}*`)
   if (pedido.cliente) lineas.push(`Cliente: ${pedido.cliente}`)
   for (const { dia, lineas: platillos } of pedido.comanda) {
     lineas.push('', `*${dia.etiqueta}* (${dia.clave.split('-').reverse().join('/')})`)
