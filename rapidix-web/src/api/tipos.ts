@@ -189,6 +189,13 @@ export interface ValoracionAlimentos {
   avisos: string[]
 }
 
+/** Respuesta de POST /alimentos/pedidos: el pedido ya quedó guardado. */
+export interface PedidoAlimentosCreado {
+  id: string
+  folio: number
+  total: number
+}
+
 /** Tasa de IVA de un producto en la factura: alimentos básicos al 0 %, lo demás al 16 %. */
 export type TasaIva = 'CERO' | 'DIECISEIS'
 

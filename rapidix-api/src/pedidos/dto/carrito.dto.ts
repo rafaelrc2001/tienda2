@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { MetodoEntrega, MetodoPago } from '@prisma/client';
+import { MetodoEntrega, MetodoPago, ModoAlimentos } from '@prisma/client';
 import {
   ArrayMaxSize,
   ArrayMinSize,
@@ -190,6 +190,81 @@ export class ValorarAlimentosDto {
   @ValidateNested({ each: true })
   @Type(() => DiaAlimentosDto)
   dias: DiaAlimentosDto[];
+}
+
+/** Un platillo de un dia, con sus "Instrucciones especiales". */
+export class LineaAlimentoDto extends LineaCarritoDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(200, { message: 'Las instrucciones pueden tener hasta 200 caracteres' })
+  instrucciones?: string;
+}
+
+export class DiaPedidoAlimentosDto {
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'La fecha no es válida' })
+  fecha: string;
+
+  @IsArray()
+  @ArrayMinSize(1, { message: 'Cada día necesita al menos un platillo' })
+  @ArrayMaxSize(200, { message: 'Tu pedido tiene demasiados platillos' })
+  @ValidateNested({ each: true })
+  @Type(() => LineaAlimentoDto)
+  items: LineaAlimentoDto[];
+}
+
+/** Cuerpo de POST /alimentos/pedidos: lo que se valora, mas la entrega. */
+export class CrearPedidoAlimentosDto {
+  @IsEnum(ModoAlimentos, { message: 'El tipo de pedido no es válido' })
+  modo: ModoAlimentos;
+
+  @IsArray()
+  @ArrayMinSize(1, { message: 'Agrega al menos un platillo' })
+  @ArrayMaxSize(7, { message: 'Se pueden pedir como máximo siete días' })
+  @ValidateNested({ each: true })
+  @Type(() => DiaPedidoAlimentosDto)
+  dias: DiaPedidoAlimentosDto[];
+
+  @IsString()
+  @Matches(CON_TEXTO, { message: 'Elige dónde entregamos' })
+  @MaxLength(300)
+  direccion: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(-90)
+  @Max(90)
+  lat?: number | null;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(-180)
+  @Max(180)
+  lng?: number | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  referencia?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  recibe?: string;
+
+  /** Minutos desde la medianoche en que empieza el rango elegido. */
+  @Type(() => Number)
+  @IsInt({ message: 'Elige un horario de entrega' })
+  @Min(0)
+  @Max(24 * 60 - 1)
+  horarioInicio: number;
+
+  /** Como se leia el rango en la pantalla ("7:00 – 7:30 AM"). */
+  @IsString()
+  @Matches(CON_TEXTO, { message: 'Elige un horario de entrega' })
+  @MaxLength(40)
+  horario: string;
 }
 
 export class ValidarCuponDto {

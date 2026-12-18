@@ -302,8 +302,12 @@ export class CatalogoService {
    */
   async eliminar(id: string): Promise<void> {
     await this.obtener(id);
-    const enPedidos = await this.prisma.pedidoItem.count({ where: { productoId: id } });
-    if (enPedidos > 0) {
+    const [enPedidos, enAlimentos] = await Promise.all([
+      this.prisma.pedidoItem.count({ where: { productoId: id } }),
+      // Un platillo pedido en Alimentos tambien es historia.
+      this.prisma.pedidoAlimentosItem.count({ where: { productoId: id } }),
+    ]);
+    if (enPedidos + enAlimentos > 0) {
       await this.prisma.producto.update({ where: { id }, data: { eliminadoEn: new Date() } });
       return;
     }

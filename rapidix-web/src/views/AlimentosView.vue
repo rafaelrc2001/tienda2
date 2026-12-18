@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
- * Alimentos Preparados: se eligen platillos por día, el lugar y el horario, y la
- * orden sale escrita por WhatsApp para que el negocio la atienda a mano.
+ * Alimentos Preparados: se eligen platillos por día, el lugar y el horario. Al
+ * confirmar, la orden se guarda en la API y sale escrita por WhatsApp para que
+ * el negocio la atienda a mano.
  *
  * Los platillos son los productos de la categoría Alimentos Preparados, dados de
  * alta en el panel. «Agregar» solo lleva la cuenta en esta pantalla, no toca el
@@ -27,6 +28,7 @@ import { crearGeocodificador } from '@/utils/geocodificacion'
 import { enlaceAlNegocio } from '@/utils/whatsapp'
 import type {
   CategoriaConProductos,
+  PedidoAlimentosCreado,
   Producto,
   SubgrupoAlimento,
   ValoracionAlimentos,
@@ -349,22 +351,74 @@ const completo = computed(
   () => comanda.value.length > 0 && direccion.value.trim() !== '' && horario.value !== null,
 )
 
-const enlacePedido = computed(() =>
-  !completo.value || total.value === null
-    ? null
-    : enlaceAlNegocio(
-        mensajeDeAlimentos({
-          cliente: auth.usuario?.nombre,
-          comanda: comanda.value,
-          total: total.value,
-          direccion: direccion.value.trim(),
-          punto: punto.value,
-          referencia: referencia.value,
-          recibe: recibe.value,
-          horario: HORARIOS.find((h) => h.inicio === horario.value)?.etiqueta ?? '',
-        }),
-      ),
-)
+const puedeConfirmar = computed(() => completo.value && total.value !== null)
+const enviando = ref(false)
+
+/**
+ * Guarda el pedido y después abre WhatsApp con el mensaje, folio incluido. Si
+ * no se guarda (se agotó algo, sin red…), no se abre nada: el mensaje sería de
+ * un pedido que el negocio no tiene.
+ */
+async function confirmar(): Promise<void> {
+  if (!puedeConfirmar.value || enviando.value || horario.value === null) return
+  const etiquetaHorario = HORARIOS.find((h) => h.inicio === horario.value)?.etiqueta ?? ''
+  // Antes del primer `await`: después Safari de iPhone ya no la deja abrir.
+  const ventana = window.open('', '_blank')
+  enviando.value = true
+  try {
+    const creado = await http.post<PedidoAlimentosCreado>('/alimentos/pedidos', {
+      modo: modo.value === 'unico' ? 'UNICO' : 'SEMANA',
+      dias: comanda.value.map(({ dia, lineas }) => ({
+        fecha: dia.clave,
+        items: lineas.map((l) => ({
+          productoId: l.id,
+          cantidad: l.cantidad,
+          ...(l.nota ? { instrucciones: l.nota } : {}),
+        })),
+      })),
+      direccion: direccion.value.trim(),
+      lat: punto.value?.lat ?? null,
+      lng: punto.value?.lng ?? null,
+      referencia: referencia.value.trim(),
+      recibe: recibe.value.trim(),
+      horarioInicio: horario.value,
+      horario: etiquetaHorario,
+    })
+    const enlace = enlaceAlNegocio(
+      mensajeDeAlimentos({
+        folio: creado.folio,
+        cliente: auth.usuario?.nombre,
+        comanda: comanda.value,
+        total: creado.total,
+        direccion: direccion.value.trim(),
+        punto: punto.value,
+        referencia: referencia.value,
+        recibe: recibe.value,
+        horario: etiquetaHorario,
+      }),
+    )
+    // Sin ventana (bloqueada) se va en esta misma pestaña.
+    if (ventana) ventana.location.href = enlace
+    else window.location.href = enlace
+    ui.exito(`Pedido #${creado.folio} guardado.`)
+    vaciar()
+  } catch (fallo) {
+    ventana?.close()
+    ui.errorDeApi(fallo)
+    // Lo agotado o borrado se ve al volver a leer el catálogo y valorar.
+    void cargar()
+    void valorar()
+  } finally {
+    enviando.value = false
+  }
+}
+
+/** Ya guardado: lo de la pantalla no se debe poder mandar dos veces. */
+function vaciar(): void {
+  pedidos.value = {}
+  notas.value = {}
+  abiertas.value = {}
+}
 
 // Las filas de la pestaña anterior no deben quedar a media pista al volver.
 const pista = ref<HTMLElement | null>(null)
@@ -653,17 +707,13 @@ function elegir(clave: SubgrupoAlimento): void {
         <img :src="iconoWhatsapp" alt="" />
         <span>¿Dudas? Escríbenos por WhatsApp<strong>921 145 5847</strong></span>
       </a>
-      <a
-        v-if="enlacePedido"
-        :href="enlacePedido"
+      <button
+        type="button"
         class="btn-primary confirmar"
-        target="_blank"
-        rel="noopener"
+        :disabled="!puedeConfirmar || enviando"
+        @click="confirmar"
       >
-        <img :src="iconoCarrito" alt="" />Confirmar Pedido →
-      </a>
-      <button v-else type="button" class="btn-primary confirmar" disabled>
-        <img :src="iconoCarrito" alt="" />Confirmar Pedido →
+        <img :src="iconoCarrito" alt="" />{{ enviando ? 'Guardando…' : 'Confirmar Pedido →' }}
       </button>
     </div>
   </div>

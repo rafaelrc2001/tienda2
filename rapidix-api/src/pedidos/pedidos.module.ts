@@ -10,6 +10,8 @@ import { OperacionesController } from './operaciones.controller';
 import { FinanzasController } from './finanzas.controller';
 import { CxcService } from './cxc.service';
 import { CxcController } from './cxc.controller';
+import { AlimentosController } from './alimentos.controller';
+import { PedidosAlimentosService } from './pedidos-alimentos.service';
 import { IngresosModule } from '../ingresos/ingresos.module';
 import { TiendasModule } from '../tiendas/tiendas.module';
 
@@ -24,8 +26,16 @@ import { TiendasModule } from '../tiendas/tiendas.module';
     FinanzasController,
     CxcController,
     PedidosController,
+    AlimentosController,
   ],
-  providers: [CarritoService, PedidosService, FlujoPedidosService, FinanzasService, CxcService],
+  providers: [
+    CarritoService,
+    PedidosService,
+    FlujoPedidosService,
+    FinanzasService,
+    CxcService,
+    PedidosAlimentosService,
+  ],
   exports: [CarritoService, PedidosService, FlujoPedidosService, FinanzasService],
 })
 export class PedidosModule {}

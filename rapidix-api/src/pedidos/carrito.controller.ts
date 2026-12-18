@@ -62,8 +62,8 @@ export class CarritoController {
   /**
    * Lo que cuesta un pedido de Alimentos Preparados, dia por dia.
    *
-   * La orden se manda por WhatsApp y no crea pedido; aun asi el total lo dice
-   * la API, para que el negocio reciba el mismo importe que tiene el catalogo.
+   * Solo valora, no guarda: el pedido se guarda al confirmarlo con
+   * `POST /alimentos/pedidos`, que calcula con la misma `resolver`.
    */
   @Post('alimentos')
   @HttpCode(HttpStatus.OK)
