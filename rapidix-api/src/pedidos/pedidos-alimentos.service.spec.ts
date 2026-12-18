@@ -1,7 +1,10 @@
 import { ConflictException, BadRequestException } from '@nestjs/common';
-import { ModoAlimentos, Prisma } from '@prisma/client';
+import { EstadoAlimentos, ModoAlimentos, Prisma } from '@prisma/client';
 import {
   PedidosAlimentosService,
+  aEntregaDto,
+  ordenEntregas,
+  siguientePaso,
   motivoDiasInvalidos,
   textoOpcional,
 } from './pedidos-alimentos.service';
@@ -124,6 +127,13 @@ describe('PedidosAlimentosService.crear', () => {
       }),
       expect.objectContaining({ productoId: 'b', instrucciones: null }),
     ]);
+    // Una entrega por dia, que es lo que avanza Operaciones.
+    expect(data.entregas).toEqual({
+      create: [
+        { fecha: new Date('2026-12-18T00:00:00Z') },
+        { fecha: new Date('2026-12-19T00:00:00Z') },
+      ],
+    });
   });
 
   it('no guarda productos que no son alimentos preparados', async () => {
@@ -148,5 +158,83 @@ describe('PedidosAlimentosService.crear', () => {
       }),
     ).rejects.toBeInstanceOf(ConflictException);
     expect(prisma.pedidoAlimentos.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('pasos de una entrega de Alimentos', () => {
+  it('avanzan en orden y terminan en Entregado', () => {
+    expect(siguientePaso(EstadoAlimentos.CONFIRMADO)).toBe(EstadoAlimentos.EN_PREPARACION);
+    expect(siguientePaso(EstadoAlimentos.LISTO_PARA_ENTREGA)).toBe(EstadoAlimentos.ENTREGADO);
+    expect(siguientePaso(EstadoAlimentos.ENTREGADO)).toBeNull();
+  });
+});
+
+describe('entregas en Operaciones', () => {
+  const dia = (s: string) => new Date(`${s}T00:00:00Z`);
+  const pedido = (folio: number, horarioInicio: number) => ({
+    id: `p${folio}`,
+    folio,
+    duenioId: 'c',
+    nombreCliente: 'Ana',
+    modo: ModoAlimentos.SEMANA,
+    direccion: 'Calle 1',
+    lat: null,
+    lng: null,
+    referencia: null,
+    recibe: 'Luis',
+    horarioInicio,
+    horario: 'x',
+    total: D(0),
+    creadoEn: new Date('2026-12-18T10:00:00Z'),
+    items: [
+      {
+        id: 'i1',
+        pedidoId: `p${folio}`,
+        fecha: dia('2026-12-19'),
+        productoId: 'a',
+        nombre: 'Enchiladas',
+        cantidad: 2,
+        importe: D(150),
+        instrucciones: 'sin crema',
+      },
+      {
+        id: 'i2',
+        pedidoId: `p${folio}`,
+        fecha: dia('2026-12-20'),
+        productoId: 'b',
+        nombre: 'Agua',
+        cantidad: 1,
+        importe: D(20),
+        instrucciones: null,
+      },
+    ],
+  });
+  const entrega = (folio: number, fecha: string, horarioInicio: number) => ({
+    pedidoId: `p${folio}`,
+    fecha: dia(fecha),
+    estado: EstadoAlimentos.CONFIRMADO,
+    actualizadoPor: null,
+    actualizadoEn: new Date(),
+    pedido: pedido(folio, horarioInicio),
+  });
+
+  it('cada entrega lleva solo los platillos de su dia y su importe', () => {
+    const dto = aEntregaDto(entrega(1, '2026-12-19', 600));
+    expect(dto).toMatchObject({
+      folio: 1,
+      fecha: '2026-12-19',
+      importe: 150,
+      siguiente: EstadoAlimentos.EN_PREPARACION,
+      items: [{ nombre: 'Enchiladas', cantidad: 2, instrucciones: 'sin crema' }],
+    });
+  });
+
+  it('van por dia y dentro del dia por horario', () => {
+    const lista = [
+      entrega(1, '2026-12-20', 420),
+      entrega(2, '2026-12-19', 780),
+      entrega(3, '2026-12-19', 600),
+    ].sort(ordenEntregas);
+    expect(lista.map((e) => e.pedido.folio)).toEqual([3, 2, 1]);
   });
 });

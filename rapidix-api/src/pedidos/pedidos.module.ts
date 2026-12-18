@@ -11,6 +11,7 @@ import { FinanzasController } from './finanzas.controller';
 import { CxcService } from './cxc.service';
 import { CxcController } from './cxc.controller';
 import { AlimentosController } from './alimentos.controller';
+import { AdminAlimentosController } from './admin-alimentos.controller';
 import { PedidosAlimentosService } from './pedidos-alimentos.service';
 import { IngresosModule } from '../ingresos/ingresos.module';
 import { TiendasModule } from '../tiendas/tiendas.module';
@@ -27,6 +28,7 @@ import { TiendasModule } from '../tiendas/tiendas.module';
     CxcController,
     PedidosController,
     AlimentosController,
+    AdminAlimentosController,
   ],
   providers: [
     CarritoService,

@@ -1195,10 +1195,39 @@ model PedidoAlimentos {
 
   creadoEn DateTime @default(now())
 
-  items PedidoAlimentosItem[]
+  items    PedidoAlimentosItem[]
+  entregas EntregaAlimentos[]
 
   @@index([duenioId, creadoEn])
   @@map("pedidos_alimentos")
+}
+
+/// Pasos de una entrega de Alimentos en Operaciones. Son los mismos nombres
+/// que los de `EstadoPedido`, sin los de Rutas: no lleva repartidor asignado.
+enum EstadoAlimentos {
+  CONFIRMADO
+  EN_PREPARACION
+  PREPARADO
+  LISTO_PARA_ENTREGA
+  ENTREGADO
+}
+
+/// Cada dia de un pedido de Alimentos es una entrega aparte, con su propio
+/// paso en Operaciones: en "Toda la semana" el lunes puede ir entregado y el
+/// martes todavia por preparar. Nace al guardar el pedido, una por dia.
+model EntregaAlimentos {
+  pedidoId String
+  pedido   PedidoAlimentos @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+  fecha    DateTime        @db.Date
+
+  estado        EstadoAlimentos @default(CONFIRMADO)
+  /// Quien dio el ultimo paso, congelado con su nombre como en la bitacora.
+  actualizadoPor String?
+  actualizadoEn  DateTime        @updatedAt
+
+  @@id([pedidoId, fecha])
+  @@index([estado, fecha])
+  @@map("entregas_alimentos")
 }
 
 /// Un platillo de un dia de un pedido de Alimentos. Nombre e importe se

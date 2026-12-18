@@ -9,6 +9,10 @@
  * ahí) salen con candado: los mueve esa tienda desde la pestaña Operaciones de
  * su PDV (`pdv/VentanaOperacionesTienda.vue`), y la API ya los manda así.
  *
+ * Arriba van los pedidos de Alimentos Preparados, un renglón por día de entrega
+ * (`GET /admin/operaciones/alimentos`), con la misma fila de pasos. No apartan
+ * inventario ni pasan por Rutas o Finanzas: «Entregado» lo da Operaciones.
+ *
  * La pantalla no decide nada: cada pedido llega con su `paso` calculado por la
  * API (siguiente estado, a quién le toca y por qué está bloqueado). Aquí solo
  * se enciende el botón o se enseña el candado.
@@ -31,8 +35,17 @@ import LupaBusqueda from '@/components/LupaBusqueda.vue'
 import SelectorTienda from '@/components/SelectorTienda.vue'
 import { vEjeUnico } from '@/utils/ejeUnico'
 import { sumarProductos } from './operaciones/conteo'
-import { PASOS, bloqueoDe, esPasoSiguiente, pasoDado } from './operaciones/pasos'
+import {
+  PASOS,
+  bloqueoDe,
+  esPasoSiguiente,
+  esPasoSiguienteAlimentos,
+  pasoDado,
+  pasoDadoAlimentos,
+} from './operaciones/pasos'
+import { diaCorto, folioAlimentos } from '@/utils/alimentos'
 import type {
+  EntregaAlimentos,
   EstadoPago,
   FiltroOperaciones,
   ListadoOperaciones,
@@ -60,15 +73,27 @@ const bitacoraDe = ref<PedidoEnPantalla | null>(null)
 /** Recargar mientras otra carga sigue en el aire deja respuestas viejas: gana la última. */
 let peticion = 0
 
+/**
+ * Los pedidos de Alimentos Preparados, un renglón por día de entrega. No son de
+ * bodega ni de una tienda: solo salen sin filtro de tienda.
+ */
+const entregas = ref<EntregaAlimentos[]>([])
+
 async function cargar(conEsqueleto = true): Promise<void> {
   const numero = ++peticion
   if (conEsqueleto) cargando.value = true
   try {
-    const respuesta = await http.get<ListadoOperaciones>('/admin/operaciones/pedidos', {
-      query: { filtro, limite: LIMITE, ...(tienda.value && { tienda: tienda.value }) },
-    })
+    const [respuesta, deAlimentos] = await Promise.all([
+      http.get<ListadoOperaciones>('/admin/operaciones/pedidos', {
+        query: { filtro, limite: LIMITE, ...(tienda.value && { tienda: tienda.value }) },
+      }),
+      tienda.value
+        ? Promise.resolve([])
+        : http.get<EntregaAlimentos[]>('/admin/operaciones/alimentos'),
+    ])
     if (numero !== peticion) return
     pedidos.value = respuesta.pedidos
+    entregas.value = deAlimentos
   } catch (fallo) {
     if (numero === peticion) ui.errorDeApi(fallo)
   } finally {
@@ -106,6 +131,41 @@ async function avanzar(pedido: PedidoEnPantalla): Promise<void> {
   }
   // Lo que ya no está por surtir (p. ej. entregado en tienda) se va de la lista.
   await cargar(false)
+}
+
+/** Un pedido de la semana tiene varias entregas: la clave es pedido y día. */
+function claveEntrega(entrega: EntregaAlimentos): string {
+  return `alimentos:${entrega.pedidoId}:${entrega.fecha}`
+}
+
+async function avanzarAlimentos(entrega: EntregaAlimentos): Promise<void> {
+  const destino = entrega.siguiente
+  const clave = claveEntrega(entrega)
+  if (!destino || avanzando.value) return
+  avanzando.value = clave
+  try {
+    const actualizada = await http.patch<EntregaAlimentos>(
+      `/admin/operaciones/alimentos/${entrega.pedidoId}/${entrega.fecha}/estado`,
+      { estado: destino },
+    )
+    ui.exito(`${folioAlimentos(entrega.folio)} → ${nombreEstadoPedido(actualizada.estado)}`)
+    // Lo entregado ya no está pendiente: se va de la lista, como en los pedidos.
+    entregas.value =
+      actualizada.estado === 'ENTREGADO'
+        ? entregas.value.filter((e) => claveEntrega(e) !== clave)
+        : entregas.value.map((e) => (claveEntrega(e) === clave ? actualizada : e))
+  } catch (fallo) {
+    // 409: alguien más ya dio el paso. Se recarga para enseñar lo vigente.
+    ui.errorDeApi(fallo)
+    if (fallo instanceof ErrorApi && fallo.estado === 409) await cargar(false)
+  } finally {
+    avanzando.value = null
+  }
+}
+
+/** «Sáb 19/12 · 1:00 – 1:30 PM»: cuándo hay que tenerlo, no cuándo se pidió. */
+function cuandoSeEntrega(entrega: EntregaAlimentos): string {
+  return `${diaCorto(entrega.fecha)} · ${entrega.horario}`
 }
 
 function alternar(id: string): void {
@@ -159,6 +219,15 @@ const visibles = computed(() =>
     pedido.clienteNombre,
     etiquetaEstado(pedido),
     nombreEstadoPago(pedido.pago.estado),
+  ]),
+)
+
+const entregasVisibles = computed(() =>
+  filtrarPorTexto(entregas.value, consulta.value, (entrega) => [
+    folioAlimentos(entrega.folio),
+    'Alimentos preparados',
+    entrega.clienteNombre,
+    nombreEstadoPedido(entrega.estado),
   ]),
 )
 
@@ -269,7 +338,11 @@ function marcarTodos(): void {
 
     <!-- «Pedido» se queda fija: al desplazar a la derecha se sigue viendo de cuál
          es la fila. Cada gesto mueve un solo eje, como en Finanzas. -->
-    <div v-else-if="visibles.length > 0" v-eje-unico class="tabla-envoltorio panel">
+    <div
+      v-else-if="visibles.length > 0 || entregasVisibles.length > 0"
+      v-eje-unico
+      class="tabla-envoltorio panel"
+    >
       <table class="tabla lineal panel una-fija">
         <thead>
           <tr>
@@ -294,6 +367,107 @@ function marcarTodos(): void {
           </tr>
         </thead>
         <tbody>
+          <!-- Alimentos Preparados arriba: tienen hora de entrega y hay que cocinarlos.
+               Sin casilla de la libreta: no salen de bodega. -->
+          <template v-for="entrega in entregasVisibles" :key="claveEntrega(entrega)">
+            <tr class="alimentos" :class="{ 'con-detalle': abierto === claveEntrega(entrega) }">
+              <td>
+                <button
+                  type="button"
+                  class="chevron"
+                  :class="{ abierto: abierto === claveEntrega(entrega) }"
+                  :aria-expanded="abierto === claveEntrega(entrega)"
+                  :aria-label="`Detalle de ${folioAlimentos(entrega.folio)}`"
+                  @click="alternar(claveEntrega(entrega))"
+                >
+                  <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                    <path
+                      d="M4 6l4 4 4-4"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    />
+                  </svg>
+                </button>
+                <span class="folio">{{ folioAlimentos(entrega.folio) }}</span>
+              </td>
+              <td>Alimentos preparados</td>
+              <td>{{ entrega.clienteNombre ?? '—' }}</td>
+              <td>{{ cuandoSeEntrega(entrega) }}</td>
+              <td>
+                <span class="pastilla estado">{{ nombreEstadoPedido(entrega.estado) }}</span>
+              </td>
+              <!-- Se cobra por fuera de la app: lo acuerdan por WhatsApp. -->
+              <td>Por WhatsApp</td>
+              <td class="num importe">{{ dinero(entrega.importe) }}</td>
+              <td class="accion">
+                <div class="en-linea">
+                  <button
+                    v-for="estado in PASOS"
+                    :key="estado"
+                    type="button"
+                    class="btn-paso"
+                    :class="{
+                      siguiente: esPasoSiguienteAlimentos(entrega, estado),
+                      hecho: pasoDadoAlimentos(entrega, estado),
+                    }"
+                    :disabled="
+                      !esPasoSiguienteAlimentos(entrega, estado) ||
+                      avanzando === claveEntrega(entrega)
+                    "
+                    @click="avanzarAlimentos(entrega)"
+                  >
+                    <template
+                      v-if="
+                        avanzando === claveEntrega(entrega) &&
+                        esPasoSiguienteAlimentos(entrega, estado)
+                      "
+                    >
+                      …
+                    </template>
+                    <template v-else>
+                      {{ pasoDadoAlimentos(entrega, estado) ? '✓ ' : ''
+                      }}{{ nombreEstadoPedido(estado) }}
+                    </template>
+                  </button>
+                </div>
+              </td>
+            </tr>
+
+            <tr v-if="abierto === claveEntrega(entrega)" class="fila-detalle">
+              <td colspan="8">
+                <div class="detalle-pedido">
+                  <ul class="renglones">
+                    <li v-for="item in entrega.items" :key="item.productoId">
+                      <strong>{{ item.cantidad }}-</strong>{{ item.nombre }}
+                      <span v-if="item.instrucciones" class="instrucciones">
+                        Instrucciones: {{ item.instrucciones }}
+                      </span>
+                    </li>
+                  </ul>
+                  <p class="nota">🕒 {{ cuandoSeEntrega(entrega) }}</p>
+                  <p class="nota">
+                    📍 {{ entrega.direccion }}
+                    <a
+                      v-if="entrega.lat !== null && entrega.lng !== null"
+                      class="enlace"
+                      :href="`https://maps.google.com/?q=${entrega.lat},${entrega.lng}`"
+                      target="_blank"
+                      rel="noopener"
+                    >
+                      Ver en el mapa
+                    </a>
+                  </p>
+                  <p v-if="entrega.referencia" class="nota">Referencia: {{ entrega.referencia }}</p>
+                  <p v-if="entrega.recibe" class="nota">Recibe: {{ entrega.recibe }}</p>
+                  <p class="nota">Pedido el {{ fechaNumerica(entrega.creadoEn) }}</p>
+                </div>
+              </td>
+            </tr>
+          </template>
+
           <template v-for="pedido in visibles" :key="pedido.id">
             <tr
               :class="{
@@ -644,6 +818,15 @@ function marcarTodos(): void {
 .btn-paso.hecho {
   color: var(--verde-compra);
   opacity: 1;
+}
+
+/* Las instrucciones del cliente, bajo su platillo: es lo que no se puede pasar por alto al cocinar. */
+.detalle-pedido .renglones .instrucciones {
+  display: block;
+  margin: 2px 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--terracotta-dark);
 }
 
 .bloqueo {

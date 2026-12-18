@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
   HORARIOS,
+  diaCorto,
   diasDeEntrega,
   esCategoriaAlimentos,
+  folioAlimentos,
   mensajeDeAlimentos,
   yaPaso,
 } from './alimentos'
@@ -69,7 +71,7 @@ it('el mensaje lleva cada día, el punto exacto y el total', () => {
   expect(mensaje).toContain('*Jue 17* (17/12/2026)\n2 × Bistec = $190.00')
   expect(mensaje).toContain('*Vie 18* (18/12/2026)\n1 × Ensalada = $70.00')
   expect(mensaje).not.toContain('Instrucciones')
-  expect(mensaje).not.toContain('Pedido #')
+  expect(mensaje).not.toContain('Pedido A-')
   expect(mensaje).toContain('https://maps.google.com/?q=18.100000,-94.400000')
   expect(mensaje).toContain('Horario: 1:30 – 2:00 PM')
   expect(mensaje).toContain('*Total: $260.00 MXN*')
@@ -104,8 +106,14 @@ it('las instrucciones especiales van bajo su platillo, en un renglón', () => {
     '1 × Bistec = $95.00\n   Instrucciones: sin cebolla\n1 × Agua = $20.00\n',
   )
   // El folio con que quedó guardado va arriba.
-  expect(mensaje).toMatch(/^Hola, quiero pedir alimentos preparados:\n\*Pedido #12\*\n/)
+  expect(mensaje).toMatch(/^Hola, quiero pedir alimentos preparados:\n\*Pedido A-12\*\n/)
   // Sin referencia ni quién recibe, esos renglones no salen.
   expect(mensaje).not.toContain('Referencia')
   expect(mensaje).not.toContain('Recibe')
+})
+
+it('el folio y el día de una entrega como se leen en Operaciones', () => {
+  expect(folioAlimentos(12)).toBe('A-12')
+  expect(diaCorto('2026-12-19')).toBe('Sáb 19/12')
+  expect(diaCorto('2027-01-04')).toBe('Lun 04/01')
 })
