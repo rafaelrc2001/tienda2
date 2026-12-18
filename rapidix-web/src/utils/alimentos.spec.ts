@@ -24,6 +24,14 @@ describe('horarios de entrega', () => {
     const ahora = new Date(2026, 11, 17, 13, 30)
     expect(HORARIOS.filter((h) => !yaPaso(h, ahora))[0]?.etiqueta).toBe('2:00 – 2:30 PM')
   })
+
+  it('con tiempo de preparación empiezan cuando el platillo ya está listo', () => {
+    const ahora = new Date(2026, 11, 17, 13, 10)
+    // Listo a las 13:55: el rango de las 2:00 es el primero que da tiempo.
+    expect(HORARIOS.filter((h) => !yaPaso(h, ahora, 45))[0]?.etiqueta).toBe('2:00 – 2:30 PM')
+    // Listo justo a las 14:30: ese rango ya sirve.
+    expect(HORARIOS.filter((h) => !yaPaso(h, ahora, 80))[0]?.etiqueta).toBe('2:30 – 3:00 PM')
+  })
 })
 
 describe('días de entrega', () => {
@@ -51,11 +59,49 @@ it('el mensaje lleva cada día, el punto exacto y el total', () => {
     total: 260,
     direccion: 'Av. Principal 123',
     punto: { lat: 18.1, lng: -94.4 },
+    referencia: ' Portón verde,\njunto a la farmacia ',
+    recibe: ' Luis ',
     horario: '1:30 – 2:00 PM',
   })
+  expect(mensaje).toContain(
+    '-94.400000\nReferencia: Portón verde, junto a la farmacia\nRecibe: Luis\nHorario:',
+  )
   expect(mensaje).toContain('*Jue 17* (17/12/2026)\n2 × Bistec = $190.00')
   expect(mensaje).toContain('*Vie 18* (18/12/2026)\n1 × Ensalada = $70.00')
+  expect(mensaje).not.toContain('Instrucciones')
   expect(mensaje).toContain('https://maps.google.com/?q=18.100000,-94.400000')
   expect(mensaje).toContain('Horario: 1:30 – 2:00 PM')
   expect(mensaje).toContain('*Total: $260.00 MXN*')
+})
+
+it('las instrucciones especiales van bajo su platillo, en un renglón', () => {
+  const [jueves] = diasDeEntrega(new Date(2026, 11, 17, 9, 0))
+  const mensaje = mensajeDeAlimentos({
+    comanda: [
+      {
+        dia: jueves!,
+        lineas: [
+          {
+            id: 'a',
+            nombre: 'Bistec',
+            imagen: null,
+            cantidad: 1,
+            importe: 95,
+            nota: ' sin\ncebolla ',
+          },
+          { id: 'b', nombre: 'Agua', imagen: null, cantidad: 1, importe: 20, nota: '   ' },
+        ],
+      },
+    ],
+    total: 115,
+    direccion: 'Av. Principal 123',
+    punto: null,
+    horario: '1:30 – 2:00 PM',
+  })
+  expect(mensaje).toContain(
+    '1 × Bistec = $95.00\n   Instrucciones: sin cebolla\n1 × Agua = $20.00\n',
+  )
+  // Sin referencia ni quién recibe, esos renglones no salen.
+  expect(mensaje).not.toContain('Referencia')
+  expect(mensaje).not.toContain('Recibe')
 })

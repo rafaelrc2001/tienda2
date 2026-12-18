@@ -370,6 +370,12 @@ model Producto {
   /// cualquier otra categoria los dos son nulos.
   descripcion String?
   subgrupo    SubgrupoAlimento?
+  /// Minutos que tarda en estar listo. Recorta los horarios de entrega de hoy
+  /// en la pantalla de Alimentos. Null = sin tiempo (cuenta como 0).
+  tiempoPreparacion Int?
+  /// WhatsApp de quien prepara el platillo (solo digitos, con lada 52). Por
+  /// ahora solo se guarda; el aviso al proveedor esta pendiente.
+  proveedorWhatsapp String?
 
   /// Borrado logico. Un producto que ya aparece en pedidos no puede salir de
   /// la tabla —las lineas lo referencian—, asi que "eliminarlo" es poner esta

@@ -43,6 +43,8 @@ const CAMPOS = [
   'claveUnidad',
   'descripcion',
   'subgrupo',
+  'tiempoPreparacion',
+  'proveedorWhatsapp',
 ] as const
 
 interface FilaImportacion {
@@ -153,6 +155,8 @@ const formulario = ref({
   /** Solo se capturan y viajan en la categoría Alimentos Preparados. */
   descripcion: '',
   subgrupo: '' as SubgrupoAlimento | '',
+  tiempoPreparacion: null as number | null,
+  proveedorWhatsapp: '',
 })
 
 const esAlimento = computed(() => esCategoriaAlimentos(formulario.value.categoria))
@@ -233,6 +237,8 @@ function abrirAlta(): void {
     claveUnidad: '',
     descripcion: '',
     subgrupo: '',
+    tiempoPreparacion: null,
+    proveedorWhatsapp: '',
   }
   errores.value = {}
   erroresGenerales.value = []
@@ -256,6 +262,9 @@ function abrirEdicion(producto: Producto): void {
     claveUnidad: producto.claveUnidad ?? '',
     descripcion: producto.descripcion ?? '',
     subgrupo: producto.subgrupo ?? '',
+    tiempoPreparacion: producto.tiempoPreparacion,
+    // Se enseña en sus 10 dígitos, como se escribe; la API le vuelve a poner la lada.
+    proveedorWhatsapp: producto.proveedorWhatsapp?.replace(/^52(?=\d{10}$)/, '') ?? '',
   }
   errores.value = {}
   erroresGenerales.value = []
@@ -294,6 +303,11 @@ function cuerpo(): Record<string, unknown> {
   if (esAlimento.value) {
     datos.descripcion = formulario.value.descripcion.trim()
     if (formulario.value.subgrupo) datos.subgrupo = formulario.value.subgrupo
+    // Vacíos viajan como 0 y cadena vacía: así se quitan en un PATCH.
+    datos.tiempoPreparacion = sinValor(formulario.value.tiempoPreparacion)
+      ? 0
+      : formulario.value.tiempoPreparacion
+    datos.proveedorWhatsapp = formulario.value.proveedorWhatsapp.trim()
   }
   return datos
 }
@@ -505,6 +519,9 @@ const filasConError = computed(() => resumen.value?.filas.filter((f) => f.estado
                 nombreSubgrupo(producto.subgrupo)
               }}</span>
               <span v-else class="escalon sin-iva">Sin subgrupo: no se muestra al cliente</span>
+              <span v-if="producto.tiempoPreparacion" class="escalon">
+                {{ producto.tiempoPreparacion }} min
+              </span>
               {{ producto.descripcion }}
             </p>
             <p class="saldo">
@@ -601,6 +618,41 @@ const filasConError = computed(() => resumen.value?.filas.filter((f) => f.estado
             :class="{ 'is-invalid': errores.descripcion }"
           />
           <p v-if="errores.descripcion" class="form-error">{{ errores.descripcion }}</p>
+
+          <label class="form-label" for="pr-preparacion">Tiempo de preparación (minutos)</label>
+          <input
+            id="pr-preparacion"
+            v-model.number="formulario.tiempoPreparacion"
+            class="form-input"
+            type="number"
+            inputmode="numeric"
+            step="1"
+            min="0"
+            max="1440"
+            placeholder="30"
+            :class="{ 'is-invalid': errores.tiempoPreparacion }"
+          />
+          <p v-if="errores.tiempoPreparacion" class="form-error">
+            {{ errores.tiempoPreparacion }}
+          </p>
+          <p class="form-hint">
+            Para un pedido de hoy solo se ofrecen los horarios que dan tiempo de prepararlo.
+          </p>
+
+          <label class="form-label" for="pr-proveedor">WhatsApp del proveedor</label>
+          <input
+            id="pr-proveedor"
+            v-model="formulario.proveedorWhatsapp"
+            class="form-input"
+            type="tel"
+            inputmode="tel"
+            maxlength="20"
+            placeholder="10 dígitos"
+            :class="{ 'is-invalid': errores.proveedorWhatsapp }"
+          />
+          <p v-if="errores.proveedorWhatsapp" class="form-error">
+            {{ errores.proveedorWhatsapp }}
+          </p>
         </template>
 
         <label class="form-label" for="pr-unidad">Unidad</label>

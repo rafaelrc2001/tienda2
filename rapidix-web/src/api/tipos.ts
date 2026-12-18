@@ -168,6 +168,10 @@ export interface Producto {
   descripcion: string | null
   /** Pestaña de Alimentos Preparados donde sale. `null` en las demás categorías. */
   subgrupo: SubgrupoAlimento | null
+  /** Minutos que tarda el platillo; recorta los horarios de hoy. `null` = sin tiempo. */
+  tiempoPreparacion: number | null
+  /** WhatsApp del proveedor del platillo (dígitos con lada). `null` = sin proveedor. */
+  proveedorWhatsapp: string | null
 }
 
 export type SubgrupoAlimento = 'COMIDA' | 'DESAYUNOS' | 'LUNCH' | 'SNACKS' | 'BEBIDAS'
