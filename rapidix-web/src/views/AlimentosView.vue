@@ -788,12 +788,21 @@ function elegir(clave: SubgrupoAlimento): void {
   scroll-snap-align: start;
 }
 
+/*
+ * Sin foto, el recuadro es crema. Con foto, `contain` como en la Tienda: entra
+ * completa sin recortarse (con `cover` a las botellas se les iba la tapa), y lo
+ * que sobra queda en blanco, igual que el fondo de las fotos.
+ */
 .foto {
   display: block;
   width: 100%;
   height: 150px;
-  object-fit: cover;
   background: var(--cream-2);
+}
+
+img.foto {
+  object-fit: contain;
+  background: var(--white);
 }
 
 /* Columna: el botón baja al pie para que todos queden a la misma altura. */
