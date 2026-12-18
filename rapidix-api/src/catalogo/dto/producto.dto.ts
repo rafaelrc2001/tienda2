@@ -131,6 +131,19 @@ export class CrearProductoDto {
   @IsOptional()
   @IsEnum(SubgrupoAlimento, { message: 'El subgrupo no es válido' })
   subgrupo?: SubgrupoAlimento;
+
+  /** Minutos que tarda el platillo. 0 = sin tiempo. Solo cuenta en Alimentos Preparados. */
+  @IsOptional()
+  @IsInt({ message: 'El tiempo de preparación debe ser un número entero de minutos' })
+  @Min(0, { message: 'El tiempo de preparación no puede ser negativo' })
+  @Max(1440, { message: 'El tiempo de preparación admite máximo 1440 minutos' })
+  tiempoPreparacion?: number;
+
+  /** WhatsApp del proveedor; cadena vacia = quitarlo. Lo normaliza el servicio. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(20, { message: 'El WhatsApp del proveedor es demasiado largo' })
+  proveedorWhatsapp?: string;
 }
 
 export class ActualizarProductoDto {
@@ -216,6 +229,19 @@ export class ActualizarProductoDto {
   @IsOptional()
   @IsEnum(SubgrupoAlimento, { message: 'El subgrupo no es válido' })
   subgrupo?: SubgrupoAlimento;
+
+  /** Minutos que tarda el platillo. 0 = sin tiempo. Solo cuenta en Alimentos Preparados. */
+  @IsOptional()
+  @IsInt({ message: 'El tiempo de preparación debe ser un número entero de minutos' })
+  @Min(0, { message: 'El tiempo de preparación no puede ser negativo' })
+  @Max(1440, { message: 'El tiempo de preparación admite máximo 1440 minutos' })
+  tiempoPreparacion?: number;
+
+  /** WhatsApp del proveedor; cadena vacia = quitarlo. Lo normaliza el servicio. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(20, { message: 'El WhatsApp del proveedor es demasiado largo' })
+  proveedorWhatsapp?: string;
 }
 
 export class MarcarAgotadoDto {

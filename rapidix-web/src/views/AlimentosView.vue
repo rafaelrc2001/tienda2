@@ -106,8 +106,26 @@ const cantidades = computed(() => pedidos.value[diaActivo.value] ?? {})
 
 function fijar(id: string, cantidad: number): void {
   const delDia = { ...cantidades.value, [id]: cantidad }
-  if (cantidad <= 0) delete delDia[id]
+  if (cantidad <= 0) {
+    delete delDia[id]
+    // Sin unidades la sección se va, y con ella lo que había escrito.
+    escribirNota(id, '')
+    abiertas.value[id] = false
+  }
   pedidos.value[diaActivo.value] = delDia
+}
+
+/** «Instrucciones especiales» por día y por platillo, como las cantidades. */
+const notas = ref<Record<string, Record<string, string>>>({})
+const notasDelDia = computed(() => notas.value[diaActivo.value] ?? {})
+
+/** Qué platillos tienen desplegadas sus instrucciones. Solo es de la pantalla. */
+const abiertas = ref<Record<string, boolean>>({})
+
+function escribirNota(id: string, texto: string): void {
+  const delDia = { ...notasDelDia.value, [id]: texto }
+  if (!texto) delete delDia[id]
+  notas.value[diaActivo.value] = delDia
 }
 
 /** Lo que se le pide valorar a la API: los días que cuentan, con sus platillos. */
@@ -192,6 +210,7 @@ const porDia = computed<ComandaDelDia[]>(() =>
             imagen: p.imagenUrl,
             cantidad,
             importe: importes?.find((i) => i.productoId === p.id)?.importe ?? null,
+            nota: notas.value[dia.clave]?.[p.id]?.trim() ?? '',
           },
         ]
       }),
@@ -224,6 +243,10 @@ function elegirDia(clave: string): void {
     const suyo = pedidos.value[clave] ?? {}
     pedidos.value[clave] = cantidades.value
     pedidos.value[diaActivo.value] = suyo
+    // Las instrucciones viajan con sus platillos.
+    const suyas = notas.value[clave] ?? {}
+    notas.value[clave] = notasDelDia.value
+    notas.value[diaActivo.value] = suyas
   }
   diaActivo.value = clave
 }
@@ -253,6 +276,9 @@ const mapaAbierto = ref(false)
 const punto = ref<{ lat: number; lng: number } | null>(null)
 const direccion = ref('')
 const buscandoDireccion = ref(false)
+/** Opcionales: van en el mensaje solo si los llena. */
+const referencia = ref('')
+const recibe = ref('')
 
 const geocodificador = crearGeocodificador(
   (campos) => {
@@ -281,11 +307,35 @@ function moverPunto(nuevo: { lat: number; lng: number }): void {
 
 const horario = ref<number | null>(null)
 
+/*
+ * La hora con la que se recortan los horarios de hoy. Se refresca cada minuto:
+ * con el tiempo de preparación, quien deja la pantalla abierta un rato podría
+ * elegir un rango que ya no da tiempo.
+ */
+const reloj = ref(new Date())
+const tic = setInterval(() => (reloj.value = new Date()), 60_000)
+onBeforeUnmount(() => clearInterval(tic))
+
 /** El horario es uno para todos los días: si uno es hoy, lo que ya pasó no sirve. */
-const incluyeHoy = computed(() => comanda.value.some((d) => d.dia.esHoy))
-const horarios = computed(() =>
-  HORARIOS.map((h) => ({ ...h, pasado: incluyeHoy.value && yaPaso(h, ahora) })),
+const hoy = computed(() => comanda.value.find((d) => d.dia.esHoy))
+
+/** Lo que tarda lo más lento de lo pedido para hoy: hasta entonces no se puede entregar. */
+const preparacionHoy = computed(() =>
+  Math.max(
+    0,
+    ...(hoy.value?.lineas ?? []).map(
+      (l) => productos.value.find((p) => p.id === l.id)?.tiempoPreparacion ?? 0,
+    ),
+  ),
 )
+
+const horarios = computed(() =>
+  HORARIOS.map((h) => ({
+    ...h,
+    pasado: !!hoy.value && yaPaso(h, reloj.value, preparacionHoy.value),
+  })),
+)
+const hoySinHorario = computed(() => !!hoy.value && horarios.value.every((h) => h.pasado))
 watch(horarios, (lista) => {
   if (lista.find((h) => h.inicio === horario.value)?.pasado) horario.value = null
 })
@@ -309,6 +359,8 @@ const enlacePedido = computed(() =>
           total: total.value,
           direccion: direccion.value.trim(),
           punto: punto.value,
+          referencia: referencia.value,
+          recibe: recibe.value,
           horario: HORARIOS.find((h) => h.inicio === horario.value)?.etiqueta ?? '',
         }),
       ),
@@ -400,6 +452,38 @@ function elegir(clave: SubgrupoAlimento): void {
           <button v-else type="button" class="agregar" @click="fijar(platillo.id, 1)">
             + Agregar
           </button>
+
+          <!-- Aparece con la primera unidad; se despliega solo si quiere escribir algo. -->
+          <div v-if="!platillo.agotado && cantidades[platillo.id]" class="instrucciones">
+            <button
+              type="button"
+              class="instrucciones-boton"
+              :aria-expanded="abiertas[platillo.id] === true"
+              :aria-controls="`nota-${platillo.id}`"
+              @click="abiertas[platillo.id] = !abiertas[platillo.id]"
+            >
+              Instrucciones especiales
+              <svg
+                class="doble-flecha"
+                :class="{ abierta: abiertas[platillo.id] }"
+                viewBox="0 0 12 12"
+                aria-hidden="true"
+              >
+                <path d="M3 2.5l3 3 3-3M3 6.5l3 3 3-3" />
+              </svg>
+            </button>
+            <textarea
+              v-if="abiertas[platillo.id]"
+              :id="`nota-${platillo.id}`"
+              class="form-textarea nota-platillo"
+              rows="2"
+              maxlength="200"
+              :aria-label="`Instrucciones especiales para ${platillo.nombre}`"
+              placeholder="Ej. sin cebolla, salsa aparte…"
+              :value="notasDelDia[platillo.id] ?? ''"
+              @input="escribirNota(platillo.id, ($event.target as HTMLTextAreaElement).value)"
+            />
+          </div>
         </div>
       </article>
     </div>
@@ -507,6 +591,26 @@ function elegir(clave: SubgrupoAlimento): void {
         </div>
       </template>
 
+      <label class="etiqueta-campo" for="alimentos-referencia">Referencia domicilio</label>
+      <input
+        id="alimentos-referencia"
+        v-model="referencia"
+        class="form-input campo"
+        type="text"
+        maxlength="200"
+        placeholder="Ej. portón verde, junto a la farmacia"
+      />
+      <label class="etiqueta-campo" for="alimentos-recibe">Recibe</label>
+      <input
+        id="alimentos-recibe"
+        v-model="recibe"
+        class="form-input campo"
+        type="text"
+        maxlength="80"
+        autocomplete="name"
+        placeholder="Nombre de quien recibe"
+      />
+
       <label class="bloque-titulo chico" for="alimentos-horario">
         <img :src="iconoReloj" alt="" />Horario de entrega
       </label>
@@ -516,17 +620,23 @@ function elegir(clave: SubgrupoAlimento): void {
           {{ h.etiqueta }}
         </option>
       </select>
+      <p v-if="hoySinHorario" class="nota" role="alert">
+        Hoy ya no da tiempo de prepararlo: elige otro día.
+      </p>
     </section>
 
     <section class="bloque">
-      <h2 class="bloque-titulo"><img :src="iconoComanda" alt="" />Tu comanda</h2>
+      <h2 class="bloque-titulo"><img :src="iconoComanda" alt="" />Tu pedido</h2>
       <p v-if="comanda.length === 0" class="nota">Aún no agregas platillos.</p>
       <template v-for="{ dia, lineas } in comanda" :key="dia.clave">
         <p class="comanda-dia">{{ dia.etiqueta }}</p>
-        <p v-for="linea in lineas" :key="linea.id" class="comanda-linea">
-          <span>{{ linea.cantidad }} × {{ linea.nombre }}</span>
-          <span>{{ linea.importe === null ? '…' : dinero(linea.importe) }}</span>
-        </p>
+        <template v-for="linea in lineas" :key="linea.id">
+          <p class="comanda-linea">
+            <span>{{ linea.cantidad }} × {{ linea.nombre }}</span>
+            <span>{{ linea.importe === null ? '…' : dinero(linea.importe) }}</span>
+          </p>
+          <p v-if="linea.nota" class="comanda-nota">{{ linea.nota }}</p>
+        </template>
       </template>
       <p class="comanda-total">
         <span>Total:</span>
@@ -815,6 +925,61 @@ function elegir(clave: SubgrupoAlimento): void {
   color: var(--white);
 }
 
+.instrucciones {
+  width: 100%;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.instrucciones-boton {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  margin: 0;
+  padding: 2px 0;
+  background: none;
+  border: none;
+  font-family: var(--font-heading);
+  font-weight: 600;
+  font-size: 12px;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.doble-flecha {
+  display: block;
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  fill: none;
+  stroke: var(--terracotta);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.15s ease;
+}
+
+/* Abierta apunta hacia arriba: tocarla otra vez contrae la sección. */
+.doble-flecha.abierta {
+  transform: rotate(180deg);
+}
+
+/* 16px: con menos, Safari de iPhone hace zoom al enfocar. */
+.nota-platillo {
+  display: block;
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  font-size: 16px;
+  line-height: 1.3;
+}
+
 .cuenta {
   font-family: var(--font-heading);
   font-weight: 800;
@@ -1068,6 +1233,15 @@ function elegir(clave: SubgrupoAlimento): void {
   margin-top: 6px;
 }
 
+.etiqueta-campo {
+  display: block;
+  font-family: var(--font-heading);
+  font-weight: 600;
+  font-size: 12.5px;
+  color: var(--ink);
+  margin: 12px 0 0;
+}
+
 /* 16px evita que Safari de iPhone haga zoom al enfocar el campo. */
 .campo {
   font-size: 16px;
@@ -1093,6 +1267,16 @@ function elegir(clave: SubgrupoAlimento): void {
   font-size: 13px;
   color: var(--ink);
   margin: 4px 0 0;
+}
+
+/* Lo que escribió puede ser largo: se parte en renglones en vez de salirse. */
+.comanda-nota {
+  font-size: 12px;
+  font-style: italic;
+  line-height: 1.3;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  margin: 2px 0 0 12px;
 }
 
 .comanda-total {

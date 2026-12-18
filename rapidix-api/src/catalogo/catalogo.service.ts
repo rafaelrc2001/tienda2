@@ -50,6 +50,10 @@ export interface ProductoDto {
   descripcion: string | null;
   /** Pestana de Alimentos Preparados donde sale. Null en las demas categorias. */
   subgrupo: SubgrupoAlimento | null;
+  /** Minutos que tarda el platillo; recorta los horarios de hoy. Null = sin tiempo. */
+  tiempoPreparacion: number | null;
+  /** WhatsApp del proveedor del platillo (digitos con lada). Null = sin proveedor. */
+  proveedorWhatsapp: string | null;
 }
 
 export interface CategoriaConProductos {
@@ -98,6 +102,8 @@ export class CatalogoService {
       claveUnidad: p.claveUnidad,
       descripcion: p.descripcion,
       subgrupo: p.subgrupo,
+      tiempoPreparacion: p.tiempoPreparacion,
+      proveedorWhatsapp: p.proveedorWhatsapp,
     };
   }
 
@@ -110,7 +116,7 @@ export class CatalogoService {
     if (motivo) throw new BadRequestException(motivo);
   }
 
-  /** `descripcion` y `subgrupo` como deben quedar, o 400 si al platillo le falta el subgrupo. */
+  /** Los campos de platillo como deben quedar, o 400 (sin subgrupo, WhatsApp no marcable). */
   private static exigirAlimento(
     categoria: string,
     campos: Partial<CamposAlimento>,
@@ -236,14 +242,20 @@ export class CatalogoService {
     const clavesSat = this.clavesSat(dto);
 
     // Se decide con la categoria que va a quedar: sacar un platillo de
-    // Alimentos Preparados le quita los dos campos aunque no lleguen. Un PATCH
+    // Alimentos Preparados le quita sus campos aunque no lleguen. Un PATCH
     // que no toca nada de esto no se rechaza por un subgrupo que ya faltaba.
     const tocaAlimento =
-      dto.categoria !== undefined || dto.descripcion !== undefined || dto.subgrupo !== undefined;
+      dto.categoria !== undefined ||
+      dto.descripcion !== undefined ||
+      dto.subgrupo !== undefined ||
+      dto.tiempoPreparacion !== undefined ||
+      dto.proveedorWhatsapp !== undefined;
     const alimento = tocaAlimento
       ? CatalogoService.exigirAlimento(dto.categoria ?? actual.categoria, {
           descripcion: dto.descripcion ?? actual.descripcion,
           subgrupo: dto.subgrupo ?? actual.subgrupo,
+          tiempoPreparacion: dto.tiempoPreparacion ?? actual.tiempoPreparacion,
+          proveedorWhatsapp: dto.proveedorWhatsapp ?? actual.proveedorWhatsapp,
         })
       : {};
 

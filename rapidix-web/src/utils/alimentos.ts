@@ -66,9 +66,14 @@ export const HORARIOS: Horario[] = Array.from(
   },
 )
 
-/** Un rango de hoy que ya empezó no se puede pedir. */
-export function yaPaso(horario: Horario, ahora: Date): boolean {
-  return horario.inicio <= ahora.getHours() * 60 + ahora.getMinutes()
+/**
+ * Un rango de hoy que ya empezó no se puede pedir, ni uno que empieza antes de
+ * que el platillo esté listo: con `preparacion` minutos, el primero que sirve es
+ * el que arranca a esa hora o después.
+ */
+export function yaPaso(horario: Horario, ahora: Date, preparacion = 0): boolean {
+  const minuto = ahora.getHours() * 60 + ahora.getMinutes()
+  return horario.inicio <= minuto || horario.inicio < minuto + preparacion
 }
 
 /** Los próximos siete días. Hoy solo entra si le queda algún horario libre. */
@@ -94,6 +99,8 @@ export interface LineaComanda {
   cantidad: number
   /** Lo que dice la API. `null` mientras responde. */
   importe: number | null
+  /** «Instrucciones especiales» que escribió para este platillo; vacío si no hay. */
+  nota?: string
 }
 
 export interface ComandaDelDia {
@@ -108,14 +115,22 @@ export function mensajeDeAlimentos(pedido: {
   total: number
   direccion: string
   punto: { lat: number; lng: number } | null
+  /** Señas para encontrar el domicilio (portón verde, junto a la tienda…). */
+  referencia?: string
+  /** Quién recibe el pedido, si no es el cliente. */
+  recibe?: string
   horario: string
 }): string {
   const lineas = ['Hola, quiero pedir alimentos preparados:']
   if (pedido.cliente) lineas.push(`Cliente: ${pedido.cliente}`)
   for (const { dia, lineas: platillos } of pedido.comanda) {
     lineas.push('', `*${dia.etiqueta}* (${dia.clave.split('-').reverse().join('/')})`)
-    for (const p of platillos)
+    for (const p of platillos) {
       lineas.push(`${p.cantidad} × ${p.nombre} = ${dinero(p.importe ?? 0)}`)
+      // En un renglón: los saltos que escriba partirían la lista del día.
+      const nota = p.nota?.replace(/\s+/g, ' ').trim()
+      if (nota) lineas.push(`   Instrucciones: ${nota}`)
+    }
   }
   lineas.push('', `Entregar en: ${pedido.direccion}`)
   // La dirección sale del mapa y puede no traer número: el enlace lleva al punto exacto.
@@ -123,6 +138,10 @@ export function mensajeDeAlimentos(pedido: {
     const { lat, lng } = pedido.punto
     lineas.push(`Ubicación: https://maps.google.com/?q=${lat.toFixed(6)},${lng.toFixed(6)}`)
   }
+  const referencia = pedido.referencia?.replace(/\s+/g, ' ').trim()
+  if (referencia) lineas.push(`Referencia: ${referencia}`)
+  const recibe = pedido.recibe?.trim()
+  if (recibe) lineas.push(`Recibe: ${recibe}`)
   lineas.push(`Horario: ${pedido.horario}`, `*Total: ${dinero(pedido.total)} MXN*`)
   return lineas.join('\n')
 }
