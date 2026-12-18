@@ -294,17 +294,13 @@ watch(horarios, (lista) => {
 
 const enlaceDudas = enlaceAlNegocio('Quiero saber más sobre alimentos preparados.')
 
-/** Lo que aún no elige, para decírselo en vez de dejar el botón apagado sin razón. */
-const faltantes = computed(() =>
-  [
-    comanda.value.length === 0 && 'tus platillos',
-    !direccion.value.trim() && 'el lugar de entrega',
-    horario.value === null && 'el horario',
-  ].filter((f): f is string => f !== false),
+/** Sin platillos, lugar u horario el botón queda apagado. */
+const completo = computed(
+  () => comanda.value.length > 0 && direccion.value.trim() !== '' && horario.value !== null,
 )
 
 const enlacePedido = computed(() =>
-  faltantes.value.length > 0 || total.value === null
+  !completo.value || total.value === null
     ? null
     : enlaceAlNegocio(
         mensajeDeAlimentos({
@@ -560,7 +556,6 @@ function elegir(clave: SubgrupoAlimento): void {
         <img :src="iconoCarrito" alt="" />Confirmar Pedido →
       </button>
     </div>
-    <p v-if="faltantes.length > 0" class="nota falta">Falta elegir: {{ faltantes.join(', ') }}.</p>
   </div>
 </template>
 
@@ -1169,10 +1164,5 @@ function elegir(clave: SubgrupoAlimento): void {
   width: 20px;
   height: 20px;
   object-fit: contain;
-}
-
-.nota.falta {
-  margin: 8px 18px 0;
-  text-align: center;
 }
 </style>
