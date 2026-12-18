@@ -93,6 +93,21 @@ export function diasDeEntrega(ahora: Date): DiaEntrega[] {
   })
 }
 
+/**
+ * El folio como se lee en WhatsApp y en Operaciones: «A-12». La letra lo
+ * distingue de los folios de la Tienda, que van en otra numeración.
+ */
+export function folioAlimentos(folio: number): string {
+  return `A-${folio}`
+}
+
+/** «Sáb 19/12» de un `2026-12-19`, sin pasar por UTC (de noche cambiaría de día). */
+export function diaCorto(clave: string): string {
+  const [anio, mes, dia] = clave.split('-').map(Number)
+  const fecha = new Date(anio!, mes! - 1, dia!)
+  return `${DIAS[fecha.getDay()]} ${String(dia).padStart(2, '0')}/${String(mes).padStart(2, '0')}`
+}
+
 export interface LineaComanda {
   id: string
   nombre: string
@@ -125,7 +140,7 @@ export function mensajeDeAlimentos(pedido: {
   horario: string
 }): string {
   const lineas = ['Hola, quiero pedir alimentos preparados:']
-  if (pedido.folio !== undefined) lineas.push(`*Pedido #${pedido.folio}*`)
+  if (pedido.folio !== undefined) lineas.push(`*Pedido ${folioAlimentos(pedido.folio)}*`)
   if (pedido.cliente) lineas.push(`Cliente: ${pedido.cliente}`)
   for (const { dia, lineas: platillos } of pedido.comanda) {
     lineas.push('', `*${dia.etiqueta}* (${dia.clave.split('-').reverse().join('/')})`)

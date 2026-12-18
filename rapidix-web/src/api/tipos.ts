@@ -196,6 +196,41 @@ export interface PedidoAlimentosCreado {
   total: number
 }
 
+/** Pasos de una entrega de Alimentos: los de `EstadoPedido` sin los de Rutas. */
+export type EstadoAlimentos =
+  'CONFIRMADO' | 'EN_PREPARACION' | 'PREPARADO' | 'LISTO_PARA_ENTREGA' | 'ENTREGADO'
+
+/**
+ * GET /admin/operaciones/alimentos: un día de un pedido de Alimentos, con solo
+ * los platillos de ese día. Cada día avanza por su lado en Operaciones.
+ */
+export interface EntregaAlimentos {
+  pedidoId: string
+  folio: number
+  /** `2026-12-19`. */
+  fecha: string
+  horario: string
+  clienteNombre: string | null
+  direccion: string
+  lat: number | null
+  lng: number | null
+  referencia: string | null
+  recibe: string | null
+  estado: EstadoAlimentos
+  /** El paso que toca; null si ya se entregó. */
+  siguiente: EstadoAlimentos | null
+  /** Lo que suman los platillos del día, calculado por la API. */
+  importe: number
+  creadoEn: string
+  items: {
+    productoId: string
+    nombre: string
+    cantidad: number
+    importe: number
+    instrucciones: string | null
+  }[]
+}
+
 /** Tasa de IVA de un producto en la factura: alimentos básicos al 0 %, lo demás al 16 %. */
 export type TasaIva = 'CERO' | 'DIECISEIS'
 

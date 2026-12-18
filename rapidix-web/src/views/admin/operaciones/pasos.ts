@@ -1,4 +1,4 @@
-import type { EstadoPedido, PedidoEnPantalla } from '@/api/tipos'
+import type { EntregaAlimentos, EstadoPedido, PedidoEnPantalla } from '@/api/tipos'
 
 /**
  * La fila de botones con la que se surte un pedido. La comparten
@@ -43,6 +43,20 @@ export function esPasoSiguiente(pedido: PedidoEnPantalla, estado: EstadoPedido):
     pedido.paso.seccion === 'operaciones' &&
     pedido.paso.siguiente === estado
   )
+}
+
+/*
+ * Las entregas de Alimentos usan la misma fila de botones. No tienen pago ni
+ * Rutas que las bloqueen: el que toca lo dice la API en `siguiente`, y
+ * «Entregado» lo da Operaciones.
+ */
+
+export function pasoDadoAlimentos(entrega: EntregaAlimentos, estado: EstadoPedido): boolean {
+  return ORDEN_ESTADO.indexOf(entrega.estado) >= ORDEN_ESTADO.indexOf(estado)
+}
+
+export function esPasoSiguienteAlimentos(entrega: EntregaAlimentos, estado: EstadoPedido): boolean {
+  return entrega.siguiente === estado
 }
 
 /** El bloqueo del paso que toca, para enseñarlo bajo los botones. */

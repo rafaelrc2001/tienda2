@@ -19,6 +19,7 @@ import {
   HORARIOS,
   SUBGRUPOS,
   diasDeEntrega,
+  folioAlimentos,
   mensajeDeAlimentos,
   yaPaso,
   type ComandaDelDia,
@@ -400,7 +401,7 @@ async function confirmar(): Promise<void> {
     // Sin ventana (bloqueada) se va en esta misma pestaña.
     if (ventana) ventana.location.href = enlace
     else window.location.href = enlace
-    ui.exito(`Pedido #${creado.folio} guardado.`)
+    ui.exito(`Pedido ${folioAlimentos(creado.folio)} guardado.`)
     vaciar()
   } catch (fallo) {
     ventana?.close()
