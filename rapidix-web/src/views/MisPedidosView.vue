@@ -131,7 +131,7 @@ async function descargarXml(pedido: Pedido): Promise<void> {
   try {
     await descargarArchivo(
       `/pedidos/${pedido.id}/factura/xml`,
-      `factura-${pedido.factura?.serieFolio}.xml`,
+      `${pedido.factura?.serieFolio}-${pedido.factura?.rfc}.xml`,
     )
   } catch (fallo) {
     ui.errorDeApi(fallo)
@@ -388,7 +388,7 @@ async function descargarXml(pedido: Pedido): Promise<void> {
     <VisorPdfFactura
       v-if="viendoPdf"
       :ruta="`/pedidos/${viendoPdf.id}/factura/pdf`"
-      :nombre="`factura-${viendoPdf.factura?.serieFolio}.pdf`"
+      :nombre="`${viendoPdf.factura?.serieFolio}-${viendoPdf.factura?.rfc}.pdf`"
       :titulo="`🧾 Factura ${viendoPdf.factura?.serieFolio}`"
       @cerrar="viendoPdf = null"
     />

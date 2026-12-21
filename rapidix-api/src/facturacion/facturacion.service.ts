@@ -924,9 +924,11 @@ export class FacturacionService implements OnModuleInit {
     try {
       const contenido =
         formato === 'pdf' ? await timbrador.pdf(timbrada) : await timbrador.xml(timbrada);
+      // `F33-XAXX010101000.pdf`: el folio y el RFC del receptor.
+      const serieFolio = serieFolioFactura({ ...factura, uuid: factura.uuid! });
       return {
         contenido,
-        nombre: `factura-${serieFolioFactura({ ...factura, uuid: factura.uuid! })}.${formato}`,
+        nombre: `${serieFolio}-${factura.rfc}.${formato}`,
         tipo: formato === 'pdf' ? 'application/pdf' : 'application/xml',
       };
     } catch (fallo) {

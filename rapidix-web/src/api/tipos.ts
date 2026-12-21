@@ -645,6 +645,8 @@ export interface FacturaDePedido {
   timbradaEn: string
   /** `A1127`: serie y folio del CFDI, no el número de pedido. */
   serieFolio: string
+  /** RFC del receptor: con el folio nombra los archivos (`F33-XAXX010101000.pdf`). */
+  rfc: string
 }
 
 /** Lo que pide el CFDI 4.0 del receptor, como viene en su constancia fiscal. */

@@ -54,7 +54,15 @@ const INCLUIR_PEDIDO = {
   // tienda es la del turno en el que se capturo.
   turno: { select: { tienda: { select: { id: true, nombre: true } } } },
   factura: {
-    select: { estado: true, uuid: true, modo: true, timbradaEn: true, serie: true, folio: true },
+    select: {
+      estado: true,
+      uuid: true,
+      modo: true,
+      timbradaEn: true,
+      serie: true,
+      folio: true,
+      rfc: true,
+    },
   },
   // Lo que se le debe al cliente de lo vendido sin inventario.
   pendientes: {
@@ -114,6 +122,8 @@ export interface PedidoDto {
     timbradaEn: string;
     /** `A1127`: serie y folio del CFDI, no el numero de pedido. */
     serieFolio: string;
+    /** RFC del receptor: con el folio nombra los archivos (`F33-XAXX010101000.pdf`). */
+    rfc: string;
   } | null;
   pago: {
     metodo: MetodoPago;
@@ -1017,6 +1027,7 @@ export class PedidosService {
         timbradaEn: Date | null;
         serie: string | null;
         folio: string | null;
+        rfc: string;
       } | null;
       pendientes?: { productoId: string; nombre: string; unidad: string; cantidad: number }[];
     },
@@ -1052,6 +1063,7 @@ export class PedidosService {
               modo: timbrada.modo,
               timbradaEn: timbrada.timbradaEn.toISOString(),
               serieFolio: serieFolioFactura({ ...timbrada, uuid: timbrada.uuid }),
+              rfc: timbrada.rfc,
             }
           : null,
       pago: {
