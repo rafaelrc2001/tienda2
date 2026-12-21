@@ -80,6 +80,22 @@ async function cargar(): Promise<void> {
 }
 onMounted(cargar)
 
+/**
+ * Fotos verticales (botellas) por id: esas van con `contain` para no cortarles la
+ * tapa; las demás llenan el recuadro con `cover`. Se decide al cargar la imagen
+ * porque la API no trae sus medidas.
+ */
+const fotosVerticales = ref(new Set<string>())
+function medirFoto(id: string, evento: Event): void {
+  const img = evento.target as HTMLImageElement
+  const vertical = img.naturalHeight > img.naturalWidth
+  if (vertical === fotosVerticales.value.has(id)) return
+  const siguiente = new Set(fotosVerticales.value)
+  if (vertical) siguiente.add(id)
+  else siguiente.delete(id)
+  fotosVerticales.value = siguiente
+}
+
 const subgrupo = ref<SubgrupoAlimento>('COMIDA')
 
 /** Los agotados van al final, como en la Tienda. */
@@ -475,8 +491,10 @@ function elegir(clave: SubgrupoAlimento): void {
         <img
           v-if="platillo.imagenUrl"
           class="foto"
+          :class="{ vertical: fotosVerticales.has(platillo.id) }"
           :src="platillo.imagenUrl"
           :alt="platillo.nombre"
+          @load="medirFoto(platillo.id, $event)"
         />
         <div v-else class="foto" />
         <div class="cuerpo">
@@ -840,9 +858,9 @@ function elegir(clave: SubgrupoAlimento): void {
 }
 
 /*
- * Sin foto, el recuadro es crema. Con foto, `contain` como en la Tienda: entra
- * completa sin recortarse (con `cover` a las botellas se les iba la tapa), y lo
- * que sobra queda en blanco, igual que el fondo de las fotos.
+ * Sin foto, el recuadro es crema. Con foto horizontal, `cover`: llena todo el
+ * recuadro. Con foto vertical (botellas), `contain`: entra completa sin perder la
+ * tapa, y lo que sobra queda en blanco, igual que el fondo de las fotos.
  */
 .foto {
   display: block;
@@ -852,8 +870,12 @@ function elegir(clave: SubgrupoAlimento): void {
 }
 
 img.foto {
-  object-fit: contain;
+  object-fit: cover;
   background: var(--white);
+}
+
+img.foto.vertical {
+  object-fit: contain;
 }
 
 /* Columna: el botón baja al pie para que todos queden a la misma altura. */
