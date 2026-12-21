@@ -44,6 +44,7 @@ import { usarCuentasTransferencia } from '@/utils/cuentasTransferencia'
 import ComprobanteWhatsApp from '@/components/ComprobanteWhatsApp.vue'
 import DatosTransferencia from '@/components/DatosTransferencia.vue'
 import PanelUltimoPedido from '@/components/tienda/PanelUltimoPedido.vue'
+import iconoPublicoGeneral from '@/assets/pdv/publico-general.png'
 import type {
   CatalogoPdv,
   ClientePdv,
@@ -446,6 +447,38 @@ async function ingresar(): Promise<void> {
     else pidiendoNombre.value = true
   } catch (fallo) {
     errorCliente.value = fallo instanceof ErrorApi ? fallo.message : 'No pudimos buscar al cliente.'
+  } finally {
+    buscando.value = false
+  }
+}
+
+/**
+ * «Público en general»: quien compra sin dar sus datos. Es un cliente más, con
+ * un teléfono que nadie tiene, para no teclearlo en cada venta. Se busca y, la
+ * primera vez, se da de alta con los mismos endpoints que un cliente nuevo.
+ */
+const TELEFONO_PUBLICO_GENERAL = '0000000000'
+const NOMBRE_PUBLICO_GENERAL = 'Público en General'
+
+async function atenderPublicoGeneral(): Promise<void> {
+  if (cliente.value || buscando.value) return
+  errorCliente.value = ''
+  telefono.value = TELEFONO_PUBLICO_GENERAL
+  buscando.value = true
+  try {
+    const encontrado =
+      (await http.get<ClientePdv | null>(
+        `/admin/pdv/clientes?telefono=${TELEFONO_PUBLICO_GENERAL}`,
+      )) ??
+      (await http.post<ClientePdv>('/admin/pdv/clientes', {
+        telefono: TELEFONO_PUBLICO_GENERAL,
+        nombre: NOMBRE_PUBLICO_GENERAL,
+      }))
+    await atender(encontrado)
+  } catch (fallo) {
+    cliente.value = null
+    errorCliente.value =
+      fallo instanceof ErrorApi ? fallo.message : 'No pudimos cargar a Público en General.'
   } finally {
     buscando.value = false
   }
@@ -1042,18 +1075,31 @@ function limpiar(): void {
     <!-- 1. Teléfono del cliente -->
     <section v-show="paso === 'telefono'" class="columna col-telefono">
       <label class="titulo-columna" for="pdv-telefono">Teléfono o nombre del cliente</label>
-      <!-- Texto y no `numeric`: con el teclado numérico del sistema no se escribe un nombre. -->
-      <input
-        id="pdv-telefono"
-        class="visor"
-        type="text"
-        autocomplete="off"
-        placeholder="Ej. 5512245678 o Ana López"
-        :value="telefono"
-        :disabled="cliente !== null"
-        @input="alEscribirTelefono"
-        @keydown.enter="ingresar"
-      />
+      <div class="visor-fila">
+        <!-- Texto y no `numeric`: con el teclado numérico del sistema no se escribe un nombre. -->
+        <input
+          id="pdv-telefono"
+          class="visor"
+          type="text"
+          autocomplete="off"
+          placeholder="Ej. 5512245678 o Ana López"
+          :value="telefono"
+          :disabled="cliente !== null"
+          @input="alEscribirTelefono"
+          @keydown.enter="ingresar"
+        />
+        <!-- Un toque y se atiende a Público en General, sin teclear nada. -->
+        <button
+          type="button"
+          class="btn-publico"
+          title="Público en General"
+          aria-label="Atender a Público en General"
+          :disabled="cliente !== null || buscando"
+          @click="atenderPublicoGeneral"
+        >
+          <img :src="iconoPublicoGeneral" alt="" />
+        </button>
+      </div>
 
       <ul
         v-if="sugerencias.length > 0 && !cliente"
@@ -1933,6 +1979,43 @@ function limpiar(): void {
 .visor:disabled {
   background: var(--cream);
   color: var(--muted);
+}
+
+/* El botón de Público en General va dentro del visor, a la derecha. */
+.visor-fila {
+  position: relative;
+}
+
+.visor-fila .visor {
+  padding-right: 52px;
+}
+
+.btn-publico {
+  position: absolute;
+  top: 0;
+  right: 4px;
+  /* Lo alto del visor, sin su margen de abajo. */
+  bottom: 10px;
+  width: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.btn-publico img {
+  width: 30px;
+  height: 30px;
+  object-fit: contain;
+}
+
+.btn-publico:disabled {
+  cursor: default;
+  opacity: 0.35;
 }
 
 .sugerencias {

@@ -25,6 +25,41 @@ import iconoCasa from '@/assets/servicios/alimentos/casa.png'
 /** Lo que cuesta cada kilómetro de recorrido. */
 const PESOS_POR_KM = 15
 
+/**
+ * «Mandadito local» es el cotizador por kilómetro de siempre; «Guía de
+ * paquetería» es solo el formulario para cotizar guías nacionales (los campos
+ * que pide envia.com). Aún no se conecta a nada: el botón dice «Próximamente».
+ */
+const pestana = ref<'local' | 'paqueteria'>('local')
+
+const TIPOS_GUIA = [
+  { clave: 'sobre', etiqueta: 'Sobre' },
+  { clave: 'paquete', etiqueta: 'Paquete' },
+] as const
+
+const guia = ref({
+  cpOrigen: '',
+  cpDestino: '',
+  tipo: 'paquete' as (typeof TIPOS_GUIA)[number]['clave'],
+  peso: '',
+  largo: '',
+  ancho: '',
+  alto: '',
+})
+
+/** Se enciende al tocar «Cotizar guía»: todavía no hay precios ni paqueterías. */
+const guiaProximamente = ref(false)
+
+/**
+ * La pestaña local se oculta con v-show para no perder lo capturado, pero el
+ * mapa de elegir (Leaflet) se cierra: oculto no sabe su tamaño y al volver se
+ * pintaría mal.
+ */
+function irAPaqueteria(): void {
+  mapaPara.value = null
+  pestana.value = 'paqueteria'
+}
+
 const TIPOS = [
   { clave: 'sobre', icono: '✉️', etiqueta: 'Sobre / Documento' },
   { clave: 'chico', icono: '📦', etiqueta: 'Paquete chico (hasta 5 kg)' },
@@ -286,180 +321,322 @@ function lineaRecta(a: Punto, b: Punto): number {
 
 <template>
   <div class="envios">
-    <header class="encabezado">
-      <h1 class="titulo">Cotizar envíos y mandaditos</h1>
-      <p class="subtitulo">¿Qué enviamos hoy?</p>
-    </header>
+    <div class="subtab-row pestanas" role="tablist" aria-label="Tipo de envío">
+      <button
+        type="button"
+        role="tab"
+        class="subtab"
+        :class="{ active: pestana === 'local' }"
+        :aria-selected="pestana === 'local'"
+        @click="pestana = 'local'"
+      >
+        Mandadito local
+      </button>
+      <button
+        type="button"
+        role="tab"
+        class="subtab"
+        :class="{ active: pestana === 'paqueteria' }"
+        :aria-selected="pestana === 'paqueteria'"
+        @click="irAPaqueteria"
+      >
+        Guía de paquetería
+      </button>
+    </div>
 
-    <div class="form-block">
-      <!--
+    <!-- v-show y no v-if: al cambiar de pestaña no se pierde lo ya capturado. -->
+    <div v-show="pestana === 'local'">
+      <header class="encabezado">
+        <h1 class="titulo">Cotizar envíos y mandaditos</h1>
+        <p class="subtitulo">¿Qué enviamos hoy?</p>
+      </header>
+
+      <div class="form-block">
+        <!--
         La recogida y la entrega se eligen igual: un selector que despliega el
         mapa (dentro va «Usar mi ubicación actual»). Sin mapa queda escribir.
       -->
-      <h2 class="donde"><img :src="iconoPin" alt="" />¿Dónde recogemos?</h2>
-      <input
-        v-if="mapaFallo"
-        v-model="recogida"
-        class="form-input sin-margen"
-        type="text"
-        autocomplete="street-address"
-        aria-label="Punto de recogida"
-        placeholder="Calle, número, colonia y ciudad"
-        @change="calcular"
-      />
-      <template v-else>
-        <button
-          type="button"
-          class="lugar"
-          :aria-expanded="mapaPara === 'recogida'"
-          @click="alternarMapa('recogida')"
-        >
-          <img :src="iconoCasa" alt="" />
-          <span class="lugar-texto" :class="{ vacio: !recogida }">
-            {{
-              buscando === 'recogida'
-                ? 'Buscando la dirección…'
-                : recogida || 'Elige el lugar en el mapa'
-            }}
-          </span>
-          <svg
-            class="flecha"
-            :class="{ abierta: mapaPara === 'recogida' }"
-            viewBox="0 0 12 12"
-            aria-hidden="true"
-          >
-            <path d="M4 2l4 4-4 4" />
-          </svg>
-        </button>
-        <div v-if="mapaPara === 'recogida'" class="elegir-mapa">
-          <MapaDireccion
-            :lat="recogidaFija?.punto.lat ?? null"
-            :lng="recogidaFija?.punto.lon ?? null"
-            :centro="centroMapa"
-            pista="Arrastra el marcador o toca el mapa donde pasamos a recoger."
-            @mover="elegirEnMapa"
-          />
+        <h2 class="donde"><img :src="iconoPin" alt="" />¿Dónde recogemos?</h2>
+        <input
+          v-if="mapaFallo"
+          v-model="recogida"
+          class="form-input sin-margen"
+          type="text"
+          autocomplete="street-address"
+          aria-label="Punto de recogida"
+          placeholder="Calle, número, colonia y ciudad"
+          @change="calcular"
+        />
+        <template v-else>
           <button
-            v-if="puntoRecogida"
             type="button"
-            class="btn-secondary listo"
-            @click="mapaPara = null"
+            class="lugar"
+            :aria-expanded="mapaPara === 'recogida'"
+            @click="alternarMapa('recogida')"
           >
-            Usar este lugar
+            <img :src="iconoCasa" alt="" />
+            <span class="lugar-texto" :class="{ vacio: !recogida }">
+              {{
+                buscando === 'recogida'
+                  ? 'Buscando la dirección…'
+                  : recogida || 'Elige el lugar en el mapa'
+              }}
+            </span>
+            <svg
+              class="flecha"
+              :class="{ abierta: mapaPara === 'recogida' }"
+              viewBox="0 0 12 12"
+              aria-hidden="true"
+            >
+              <path d="M4 2l4 4-4 4" />
+            </svg>
           </button>
-        </div>
-      </template>
+          <div v-if="mapaPara === 'recogida'" class="elegir-mapa">
+            <MapaDireccion
+              :lat="recogidaFija?.punto.lat ?? null"
+              :lng="recogidaFija?.punto.lon ?? null"
+              :centro="centroMapa"
+              pista="Arrastra el marcador o toca el mapa donde pasamos a recoger."
+              @mover="elegirEnMapa"
+            />
+            <button
+              v-if="puntoRecogida"
+              type="button"
+              class="btn-secondary listo"
+              @click="mapaPara = null"
+            >
+              Usar este lugar
+            </button>
+          </div>
+        </template>
 
-      <h2 class="donde entrega"><img :src="iconoPin" alt="" />¿Dónde entregamos?</h2>
-      <!-- Sin mapa (no cargó Leaflet) queda escribir la dirección. -->
-      <input
-        v-if="mapaFallo"
-        v-model="entrega"
-        class="form-input sin-margen"
-        type="text"
-        autocomplete="street-address"
-        aria-label="Destino de entrega"
-        placeholder="Calle, número, colonia y ciudad"
-        @change="calcular"
-      />
-      <!-- El mismo selector de Alimentos Preparados: el destino se elige en el mapa. -->
-      <template v-else>
-        <button
-          type="button"
-          class="lugar"
-          :aria-expanded="mapaPara === 'entrega'"
-          @click="alternarMapa('entrega')"
-        >
-          <img :src="iconoCasa" alt="" />
-          <span class="lugar-texto" :class="{ vacio: !entrega }">
-            {{
-              buscando === 'entrega'
-                ? 'Buscando la dirección…'
-                : entrega || 'Elige el lugar en el mapa'
-            }}
-          </span>
-          <svg
-            class="flecha"
-            :class="{ abierta: mapaPara === 'entrega' }"
-            viewBox="0 0 12 12"
-            aria-hidden="true"
-          >
-            <path d="M4 2l4 4-4 4" />
-          </svg>
-        </button>
-        <div v-if="mapaPara === 'entrega'" class="elegir-mapa">
-          <MapaDireccion
-            :lat="entregaMapa?.punto.lat ?? null"
-            :lng="entregaMapa?.punto.lon ?? null"
-            :centro="centroMapa"
-            pista="Arrastra el marcador o toca el mapa donde entregamos."
-            @mover="elegirEnMapa"
-          />
+        <h2 class="donde entrega"><img :src="iconoPin" alt="" />¿Dónde entregamos?</h2>
+        <!-- Sin mapa (no cargó Leaflet) queda escribir la dirección. -->
+        <input
+          v-if="mapaFallo"
+          v-model="entrega"
+          class="form-input sin-margen"
+          type="text"
+          autocomplete="street-address"
+          aria-label="Destino de entrega"
+          placeholder="Calle, número, colonia y ciudad"
+          @change="calcular"
+        />
+        <!-- El mismo selector de Alimentos Preparados: el destino se elige en el mapa. -->
+        <template v-else>
           <button
-            v-if="puntoEntrega"
             type="button"
-            class="btn-secondary listo"
-            @click="mapaPara = null"
+            class="lugar"
+            :aria-expanded="mapaPara === 'entrega'"
+            @click="alternarMapa('entrega')"
           >
-            Usar este lugar
+            <img :src="iconoCasa" alt="" />
+            <span class="lugar-texto" :class="{ vacio: !entrega }">
+              {{
+                buscando === 'entrega'
+                  ? 'Buscando la dirección…'
+                  : entrega || 'Elige el lugar en el mapa'
+              }}
+            </span>
+            <svg
+              class="flecha"
+              :class="{ abierta: mapaPara === 'entrega' }"
+              viewBox="0 0 12 12"
+              aria-hidden="true"
+            >
+              <path d="M4 2l4 4-4 4" />
+            </svg>
           </button>
+          <div v-if="mapaPara === 'entrega'" class="elegir-mapa">
+            <MapaDireccion
+              :lat="entregaMapa?.punto.lat ?? null"
+              :lng="entregaMapa?.punto.lon ?? null"
+              :centro="centroMapa"
+              pista="Arrastra el marcador o toca el mapa donde entregamos."
+              @mover="elegirEnMapa"
+            />
+            <button
+              v-if="puntoEntrega"
+              type="button"
+              class="btn-secondary listo"
+              @click="mapaPara = null"
+            >
+              Usar este lugar
+            </button>
+          </div>
+        </template>
+      </div>
+
+      <h2 class="section-title"><span class="accent-bar" />Tipo de paquete o mandado</h2>
+      <div class="tipos" role="radiogroup" aria-label="Tipo de paquete o mandado">
+        <button
+          v-for="opcion in TIPOS"
+          :key="opcion.clave"
+          type="button"
+          role="radio"
+          class="tipo"
+          :class="{ activo: tipo === opcion.clave }"
+          :aria-checked="tipo === opcion.clave"
+          @click="tipo = opcion.clave"
+        >
+          <span class="tipo-icono" aria-hidden="true">{{ opcion.icono }}</span>
+          <span class="tipo-etiqueta">{{ opcion.etiqueta }}</span>
+        </button>
+      </div>
+
+      <div v-if="urlMapa && !mapaPara" class="mapa">
+        <iframe :src="urlMapa" title="Mapa del recorrido" loading="lazy" />
+      </div>
+
+      <section class="resumen" aria-live="polite">
+        <p v-if="calculando" class="resumen-nota">Calculando distancia…</p>
+        <p v-else-if="error" class="resumen-error" role="alert">{{ error }}</p>
+        <template v-else-if="ruta && total !== null">
+          <p class="resumen-nota">
+            Distancia: {{ ruta.km.toFixed(1) }} km
+            <template v-if="ruta.minutos !== null"> · Tiempo est.: {{ ruta.minutos }} min</template>
+            <template v-if="ruta.aproximada"> (en línea recta)</template>
+          </p>
+          <p class="resumen-total">
+            <span>Total estimado</span>
+            <strong>{{ dinero(total) }} MXN</strong>
+          </p>
+        </template>
+        <p v-else class="resumen-nota">
+          Elige la recogida y el destino para ver el total estimado ({{ dinero(PESOS_POR_KM) }} por
+          km).
+        </p>
+
+        <a
+          v-if="enlaceWhatsapp"
+          :href="enlaceWhatsapp"
+          class="btn-primary pedir"
+          target="_blank"
+          rel="noopener"
+        >
+          Cotizar y pedir envío →
+        </a>
+        <button v-else type="button" class="btn-primary pedir" disabled>
+          Cotizar y pedir envío →
+        </button>
+      </section>
+    </div>
+
+    <form
+      v-show="pestana === 'paqueteria'"
+      class="guia"
+      novalidate
+      @submit.prevent="guiaProximamente = true"
+    >
+      <p class="subtitulo guia-intro">Envíos nacionales con las mejores paqueterías</p>
+
+      <h2 class="section-title"><span class="accent-bar" />Ruta de envío</h2>
+      <div class="form-block">
+        <div class="fila-2">
+          <div>
+            <label class="form-label" for="g-cp-origen">CP origen</label>
+            <input
+              id="g-cp-origen"
+              v-model="guia.cpOrigen"
+              class="form-input sin-margen"
+              type="text"
+              inputmode="numeric"
+              pattern="[0-9]*"
+              maxlength="5"
+              autocomplete="off"
+              placeholder="00000"
+            />
+          </div>
+          <div>
+            <label class="form-label" for="g-cp-destino">CP destino</label>
+            <input
+              id="g-cp-destino"
+              v-model="guia.cpDestino"
+              class="form-input sin-margen"
+              type="text"
+              inputmode="numeric"
+              pattern="[0-9]*"
+              maxlength="5"
+              autocomplete="off"
+              placeholder="00000"
+            />
+          </div>
         </div>
-      </template>
-    </div>
+      </div>
 
-    <h2 class="section-title"><span class="accent-bar" />Tipo de paquete o mandado</h2>
-    <div class="tipos" role="radiogroup" aria-label="Tipo de paquete o mandado">
-      <button
-        v-for="opcion in TIPOS"
-        :key="opcion.clave"
-        type="button"
-        role="radio"
-        class="tipo"
-        :class="{ activo: tipo === opcion.clave }"
-        :aria-checked="tipo === opcion.clave"
-        @click="tipo = opcion.clave"
-      >
-        <span class="tipo-icono" aria-hidden="true">{{ opcion.icono }}</span>
-        <span class="tipo-etiqueta">{{ opcion.etiqueta }}</span>
-      </button>
-    </div>
+      <h2 class="section-title"><span class="accent-bar" />Tipo de envío</h2>
+      <div class="tipos tipos-guia" role="radiogroup" aria-label="Tipo de envío">
+        <button
+          v-for="opcion in TIPOS_GUIA"
+          :key="opcion.clave"
+          type="button"
+          role="radio"
+          class="tipo"
+          :class="{ activo: guia.tipo === opcion.clave }"
+          :aria-checked="guia.tipo === opcion.clave"
+          @click="guia.tipo = opcion.clave"
+        >
+          <span class="tipo-etiqueta">{{ opcion.etiqueta }}</span>
+        </button>
+      </div>
 
-    <div v-if="urlMapa && !mapaPara" class="mapa">
-      <iframe :src="urlMapa" title="Mapa del recorrido" loading="lazy" />
-    </div>
+      <h2 class="section-title"><span class="accent-bar" />Peso y dimensiones</h2>
+      <div class="form-block">
+        <label class="form-label" for="g-peso">Peso (kg)</label>
+        <input
+          id="g-peso"
+          v-model="guia.peso"
+          class="form-input"
+          type="text"
+          inputmode="decimal"
+          autocomplete="off"
+          placeholder="0.0"
+        />
+        <div class="fila-3">
+          <div>
+            <label class="form-label" for="g-largo">Largo (cm)</label>
+            <input
+              id="g-largo"
+              v-model="guia.largo"
+              class="form-input sin-margen"
+              type="text"
+              inputmode="decimal"
+              autocomplete="off"
+              placeholder="0"
+            />
+          </div>
+          <div>
+            <label class="form-label" for="g-ancho">Ancho (cm)</label>
+            <input
+              id="g-ancho"
+              v-model="guia.ancho"
+              class="form-input sin-margen"
+              type="text"
+              inputmode="decimal"
+              autocomplete="off"
+              placeholder="0"
+            />
+          </div>
+          <div>
+            <label class="form-label" for="g-alto">Alto (cm)</label>
+            <input
+              id="g-alto"
+              v-model="guia.alto"
+              class="form-input sin-margen"
+              type="text"
+              inputmode="decimal"
+              autocomplete="off"
+              placeholder="0"
+            />
+          </div>
+        </div>
+      </div>
 
-    <section class="resumen" aria-live="polite">
-      <p v-if="calculando" class="resumen-nota">Calculando distancia…</p>
-      <p v-else-if="error" class="resumen-error" role="alert">{{ error }}</p>
-      <template v-else-if="ruta && total !== null">
-        <p class="resumen-nota">
-          Distancia: {{ ruta.km.toFixed(1) }} km
-          <template v-if="ruta.minutos !== null"> · Tiempo est.: {{ ruta.minutos }} min</template>
-          <template v-if="ruta.aproximada"> (en línea recta)</template>
-        </p>
-        <p class="resumen-total">
-          <span>Total estimado</span>
-          <strong>{{ dinero(total) }} MXN</strong>
-        </p>
-      </template>
-      <p v-else class="resumen-nota">
-        Elige la recogida y el destino para ver el total estimado ({{ dinero(PESOS_POR_KM) }} por
-        km).
-      </p>
-
-      <a
-        v-if="enlaceWhatsapp"
-        :href="enlaceWhatsapp"
-        class="btn-primary pedir"
-        target="_blank"
-        rel="noopener"
-      >
-        Cotizar y pedir envío →
-      </a>
-      <button v-else type="button" class="btn-primary pedir" disabled>
-        Cotizar y pedir envío →
-      </button>
-    </section>
+      <section class="resumen" aria-live="polite">
+        <p v-if="guiaProximamente" class="resumen-nota proximamente">Próximamente</p>
+        <button type="submit" class="btn-primary pedir">Cotizar guía →</button>
+      </section>
+    </form>
   </div>
 </template>
 
@@ -696,5 +873,59 @@ function lineaRecta(a: Punto, b: Punto): number {
   display: block;
   width: 100%;
   text-decoration: none;
+}
+
+/* Con solo dos pestañas hay espacio para la letra a tamaño de lectura. */
+.pestanas {
+  margin-top: 14px;
+}
+
+.pestanas .subtab {
+  font-size: 13px;
+}
+
+.guia-intro {
+  margin: 10px 18px 0;
+}
+
+.guia .section-title {
+  margin-top: 14px;
+}
+
+.fila-2,
+.fila-3 {
+  display: grid;
+  gap: 10px;
+}
+
+.fila-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.fila-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+/* min-width 0 deja que el campo se encoja dentro de la columna en pantallas angostas. */
+.fila-2 .form-input,
+.fila-3 .form-input {
+  min-width: 0;
+}
+
+.tipos-guia {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.tipos-guia .tipo-etiqueta {
+  font-size: 13px;
+}
+
+.proximamente {
+  font-family: var(--font-heading);
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--terracotta-dark);
+  text-align: center;
+  margin-bottom: 10px;
 }
 </style>
