@@ -453,12 +453,13 @@ async function ingresar(): Promise<void> {
 }
 
 /**
- * «Público en general»: quien compra sin dar sus datos. Es un cliente más, con
- * un teléfono que nadie tiene, para no teclearlo en cada venta. Se busca y, la
- * primera vez, se da de alta con los mismos endpoints que un cliente nuevo.
+ * «Público en general»: quien compra sin dar sus datos. Es el cliente que el
+ * negocio ya tiene dado de alta como «X Publico en General»; el botón lo busca
+ * por su teléfono para no teclearlo en cada venta. Si no existiera, se da de
+ * alta con los mismos endpoints que un cliente nuevo.
  */
-const TELEFONO_PUBLICO_GENERAL = '0000000000'
-const NOMBRE_PUBLICO_GENERAL = 'Público en General'
+const TELEFONO_PUBLICO_GENERAL = '9212566648'
+const NOMBRE_PUBLICO_GENERAL = 'X Publico en General'
 
 async function atenderPublicoGeneral(): Promise<void> {
   if (cliente.value || buscando.value) return
@@ -1097,7 +1098,11 @@ function limpiar(): void {
           :disabled="cliente !== null || buscando"
           @click="atenderPublicoGeneral"
         >
-          <img :src="iconoPublicoGeneral" alt="" />
+          <span
+            class="icono-publico"
+            :style="{ '--icono': `url(${iconoPublicoGeneral})` }"
+            aria-hidden="true"
+          />
         </button>
       </div>
 
@@ -2007,10 +2012,14 @@ function limpiar(): void {
   -webkit-tap-highlight-color: transparent;
 }
 
-.btn-publico img {
+/* El PNG es negro sobre transparente: se usa como máscara para pintarlo con
+   el verde de la paleta. Safari de iPhone aún pide el prefijo -webkit-. */
+.icono-publico {
   width: 30px;
   height: 30px;
-  object-fit: contain;
+  background-color: var(--verde);
+  -webkit-mask: var(--icono) center / contain no-repeat;
+  mask: var(--icono) center / contain no-repeat;
 }
 
 .btn-publico:disabled {
