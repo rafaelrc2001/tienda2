@@ -10,6 +10,7 @@ const item = (productoId: string, nombre: string, cantidad: number, unidad = 'pz
   unidad,
   precioUnitario: 10,
   precioOriginal: null,
+  instrucciones: null,
   cantidad,
   importe: 10 * cantidad,
 })

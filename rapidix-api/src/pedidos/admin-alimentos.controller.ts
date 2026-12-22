@@ -28,9 +28,12 @@ class EntregaParams {
 
 /**
  * Administracion -> Operaciones, bloque de Alimentos Preparados: preparar y
- * entregar cada dia de un pedido de Alimentos. Va en su propia ruta y no en
- * `admin/operaciones/pedidos` porque no es un `Pedido`: no aparta inventario
- * ni pasa por Rutas o Finanzas.
+ * entregar cada dia de los pedidos de Alimentos anteriores a 20261222, que no
+ * son un `Pedido` (no apartan inventario ni pasan por Rutas o Finanzas).
+ *
+ * Los nuevos ya son pedidos normales y salen en `admin/operaciones/pedidos`;
+ * aqui solo quedan los viejos hasta que se entreguen. Cuando no quede ninguno
+ * pendiente, este controlador y sus tablas se pueden retirar.
  */
 @ApiTags('Administración · Operaciones')
 @ApiBearerAuth()

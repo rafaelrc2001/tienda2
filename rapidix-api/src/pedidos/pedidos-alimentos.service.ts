@@ -4,11 +4,16 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { EstadoAlimentos, ModoAlimentos, Prisma } from '@prisma/client';
+import { EstadoAlimentos, MetodoEntrega, MetodoPago, ModoAlimentos, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { esCategoriaAlimentos } from '../catalogo/alimentos';
 import { CarritoService } from './carrito.service';
-import { CrearPedidoAlimentosDto, DiaPedidoAlimentosDto } from './dto/carrito.dto';
+import { PedidosService } from './pedidos.service';
+import {
+  CrearPedidoAlimentosDto,
+  DiaPedidoAlimentosDto,
+  LineaAlimentoDto,
+} from './dto/carrito.dto';
 
 const Decimal = Prisma.Decimal;
 
@@ -144,23 +149,76 @@ export function aEntregaDto(e: EntregaConPedido): EntregaAlimentosDto {
 }
 
 /**
+ * Las instrucciones de un dia, por producto. `resolver` junta un producto
+ * repetido en una linea; sus instrucciones se juntan igual.
+ */
+export function instruccionesDelDia(
+  items: Pick<LineaAlimentoDto, 'productoId' | 'instrucciones'>[],
+): Map<string, string | null> {
+  const porProducto = new Map<string, string | null>();
+  for (const productoId of new Set(items.map((i) => i.productoId))) {
+    porProducto.set(
+      productoId,
+      textoOpcional(
+        items
+          .filter((x) => x.productoId === productoId)
+          .map((x) => x.instrucciones ?? '')
+          .join(' '),
+      ),
+    );
+  }
+  return porProducto;
+}
+
+/**
+ * La direccion que se congela en cada pedido, con las mismas llaves que la del
+ * checkout para que Operaciones, Rutas y Finanzas la lean igual. La pantalla de
+ * Alimentos da un punto del mapa y su nombre en una sola linea: va en `calle`.
+ */
+export function direccionDeAlimentos(
+  dto: Pick<CrearPedidoAlimentosDto, 'direccion' | 'lat' | 'lng' | 'referencia' | 'recibe'>,
+  cliente: { nombre: string | null; telefono: string },
+): Prisma.InputJsonObject {
+  return {
+    quienRecibe: textoOpcional(dto.recibe) ?? textoOpcional(cliente.nombre),
+    telefono: cliente.telefono,
+    calle: dto.direccion.trim(),
+    colonia: null,
+    cp: null,
+    ciudad: null,
+    estado: null,
+    referencias: textoOpcional(dto.referencia),
+    lat: dto.lat ?? null,
+    lng: dto.lng ?? null,
+  };
+}
+
+/**
  * Guarda los pedidos de Alimentos Preparados.
  *
- * El precio sale de `CarritoService.resolver`, igual que la valoracion de la
- * pantalla: lo que se guarda es lo que el cliente vio. `resolver` lanza si algo
- * se agoto o se borro mientras armaba el pedido, y entonces no se guarda nada.
+ * Cada dia es un pedido normal a domicilio (`PedidosService.crear`): aparta ATP
+ * si el control de inventario esta encendido, se agota solo al llegar a cero y
+ * sigue por Operaciones, Rutas, cortes y cashback como cualquier compra. No
+ * cobra envio. Todos los dias van en una sola transaccion: si a uno no le
+ * alcanza el inventario o algo se agoto, no se guarda ninguno.
+ *
+ * La cabecera (`PedidoAlimentos`) junta los dias y da el folio corto que cita
+ * el mensaje de WhatsApp.
  */
 @Injectable()
 export class PedidosAlimentosService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly carrito: CarritoService,
+    private readonly pedidos: PedidosService,
   ) {}
 
   async crear(duenioId: string, dto: CrearPedidoAlimentosDto): Promise<PedidoAlimentosCreadoDto> {
     const motivo = motivoDiasInvalidos(dto.modo, dto.dias);
     if (motivo) throw new BadRequestException(motivo);
 
+    // Antes de abrir la transaccion: lo agotado o borrado revienta aqui con su
+    // mensaje, y se comprueba que todo sea de la categoria.
     const resueltos = await Promise.all(dto.dias.map((d) => this.carrito.resolver(d.items)));
 
     // La ruta es solo para platillos: un producto de la Tienda no se pide por aqui.
@@ -173,47 +231,62 @@ export class PedidosAlimentosService {
       );
     }
 
-    const items = resueltos.flatMap((carrito, i) => {
-      const dia = dto.dias[i];
-      // `resolver` junta un producto repetido en una linea; sus instrucciones se juntan igual.
-      const instrucciones = (productoId: string): string | null =>
-        textoOpcional(
-          dia.items
-            .filter((x) => x.productoId === productoId)
-            .map((x) => x.instrucciones ?? '')
-            .join(' '),
-        );
-      return carrito.lineas.map((l) => ({
-        fecha: aFecha(dia.fecha),
-        productoId: l.productoId,
-        nombre: l.nombre,
-        cantidad: l.cantidad,
-        importe: l.importe.toDecimalPlaces(2),
-        instrucciones: instrucciones(l.productoId),
-      }));
-    });
-    const total = resueltos.reduce((s, c) => s.add(c.subtotal), new Decimal(0));
+    const duenio = await this.duenio(duenioId);
+    const direccion = direccionDeAlimentos(dto, duenio);
 
-    const pedido = await this.prisma.pedidoAlimentos.create({
-      data: {
-        duenioId,
-        nombreCliente: await this.nombreDe(duenioId),
-        modo: dto.modo,
-        direccion: dto.direccion.trim(),
-        lat: dto.lat ?? null,
-        lng: dto.lng ?? null,
-        referencia: textoOpcional(dto.referencia),
-        recibe: textoOpcional(dto.recibe),
-        horarioInicio: dto.horarioInicio,
-        horario: dto.horario.trim(),
-        total: total.toDecimalPlaces(2),
-        items: { create: items },
-        // Una entrega por dia: es lo que avanza Operaciones.
-        entregas: { create: dto.dias.map((d) => ({ fecha: aFecha(d.fecha) })) },
+    return this.prisma.$transaction(
+      async (tx) => {
+        const grupo = await tx.pedidoAlimentos.create({
+          data: {
+            duenioId,
+            nombreCliente: textoOpcional(duenio.nombre),
+            modo: dto.modo,
+            direccion: dto.direccion.trim(),
+            lat: dto.lat ?? null,
+            lng: dto.lng ?? null,
+            referencia: textoOpcional(dto.referencia),
+            recibe: textoOpcional(dto.recibe),
+            horarioInicio: dto.horarioInicio,
+            horario: dto.horario.trim(),
+            // Se llena al final con lo que sumen los pedidos.
+            total: 0,
+          },
+          select: { id: true, folio: true },
+        });
+
+        let total = new Decimal(0);
+        for (const dia of dto.dias) {
+          const pedido = await this.pedidos.crear(
+            duenioId,
+            {
+              items: dia.items.map((i) => ({ productoId: i.productoId, cantidad: i.cantidad })),
+              metodoEntrega: MetodoEntrega.DOMICILIO,
+              // Se paga al recibir, como venia diciendo el mensaje de WhatsApp.
+              metodoPago: MetodoPago.EFECTIVO,
+            },
+            undefined,
+            tx,
+            {
+              grupoId: grupo.id,
+              fecha: aFecha(dia.fecha),
+              horarioInicio: dto.horarioInicio,
+              horario: dto.horario.trim(),
+              direccion,
+              instrucciones: instruccionesDelDia(dia.items),
+            },
+          );
+          total = total.add(pedido.total);
+        }
+
+        await tx.pedidoAlimentos.update({
+          where: { id: grupo.id },
+          data: { total: total.toDecimalPlaces(2) },
+        });
+        return { id: grupo.id, folio: grupo.folio, total: total.toDecimalPlaces(2).toNumber() };
       },
-      select: { id: true, folio: true, total: true },
-    });
-    return { id: pedido.id, folio: pedido.folio, total: pedido.total.toNumber() };
+      // Una semana son hasta siete pedidos con su inventario: mas que los 5 s por defecto.
+      { timeout: 30_000 },
+    );
   }
 
   /** Operaciones: las entregas que faltan por dar, en el orden en que se cocinan. */
@@ -266,16 +339,12 @@ export class PedidosAlimentosService {
   }
 
   /** El dueno puede ser cliente o prospecto (ver `PedidoAlimentos`). */
-  private async nombreDe(id: string): Promise<string | null> {
-    const cliente = await this.prisma.cliente.findUnique({
-      where: { id },
-      select: { nombre: true },
-    });
-    if (cliente) return textoOpcional(cliente.nombre);
-    const prospecto = await this.prisma.prospecto.findUnique({
-      where: { id },
-      select: { nombre: true },
-    });
-    return textoOpcional(prospecto?.nombre);
+  private async duenio(id: string): Promise<{ nombre: string | null; telefono: string }> {
+    const datos = { nombre: true, telefono: true } as const;
+    const quien =
+      (await this.prisma.cliente.findUnique({ where: { id }, select: datos })) ??
+      (await this.prisma.prospecto.findUnique({ where: { id }, select: datos }));
+    if (!quien) throw new NotFoundException('Cliente no encontrado');
+    return quien;
   }
 }

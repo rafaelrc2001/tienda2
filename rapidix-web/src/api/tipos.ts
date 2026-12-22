@@ -535,6 +535,8 @@ export interface ItemPedido {
   precioOriginal: number | null
   cantidad: number
   importe: number
+  /** «Instrucciones especiales» de un platillo de Alimentos; `null` si no hay. */
+  instrucciones: string | null
 }
 
 /** Un abono a un pedido a crédito. */
@@ -615,6 +617,12 @@ export interface Pedido {
   deTienda: { id: string; nombre: string } | null
   /** Copia de la dirección del pedido; `null` si se recoge en tienda. */
   direccion: Record<string, unknown> | null
+  /**
+   * Un día de un pedido de Alimentos Preparados: el folio corto de su orden
+   * («A-2» en WhatsApp), el día (`2026-12-22`) y el rango de entrega. `null` en
+   * los demás pedidos.
+   */
+  alimentos: { folio: number; fecha: string; horario: string } | null
   cupon: { code: string; titulo: string } | null
   items: ItemPedido[]
   /** Se confirmó en la caja sin que la tienda tuviera todo. */

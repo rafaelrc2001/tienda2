@@ -354,6 +354,9 @@ const horarios = computed(() =>
     pasado: !!hoy.value && yaPaso(h, reloj.value, preparacionHoy.value),
   })),
 )
+/* Los que ya pasaron no se muestran: en la lista nativa de iPhone un rango
+   deshabilitado solo se ve un poco más claro y confunde. */
+const horariosDisponibles = computed(() => horarios.value.filter((h) => !h.pasado))
 const hoySinHorario = computed(() => !!hoy.value && horarios.value.every((h) => h.pasado))
 watch(horarios, (lista) => {
   if (lista.find((h) => h.inicio === horario.value)?.pasado) horario.value = null
@@ -689,7 +692,7 @@ function elegir(clave: SubgrupoAlimento): void {
       </label>
       <select id="alimentos-horario" v-model="horario" class="select-input campo">
         <option :value="null" disabled>Elige un horario</option>
-        <option v-for="h in horarios" :key="h.inicio" :value="h.inicio" :disabled="h.pasado">
+        <option v-for="h in horariosDisponibles" :key="h.inicio" :value="h.inicio">
           {{ h.etiqueta }}
         </option>
       </select>

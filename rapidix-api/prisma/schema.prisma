@@ -1058,6 +1058,18 @@ model Pedido {
   /// "Permitir vender sin inventario" encendido. Se congela al crearlo: al
   /// entregarlo se descuenta sin tope aunque la tienda ya lo haya apagado.
   vendidoSinInventario Boolean   @default(false)
+
+  /// Pedido de Alimentos Preparados: el grupo que junta los dias de una misma
+  /// orden (su folio corto va en WhatsApp), el dia en que se entrega y el
+  /// rango elegido. Los tres nulos en cualquier otro pedido.
+  pedidoAlimentosId String?
+  pedidoAlimentos   PedidoAlimentos? @relation(fields: [pedidoAlimentosId], references: [id], onDelete: SetNull)
+  fechaEntrega      DateTime?        @db.Date
+  /// Minutos desde la medianoche en que empieza el rango, para ordenar, y como
+  /// se leia ("10:00 – 10:30 AM").
+  horarioInicio     Int?
+  horarioEntrega    String?
+
   estado           EstadoPedido @default(CONFIRMADO)
   /// Snapshot de la direccion de envio al momento del pedido.
   direccion        Json
@@ -1088,6 +1100,7 @@ model Pedido {
   @@index([entregaRutaId])
   @@index([turnoId])
   @@index([tiendaId])
+  @@index([pedidoAlimentosId])
   @@map("pedidos")
 }
 
@@ -1146,6 +1159,9 @@ model PedidoItem {
   /// Null si el producto no la tenia configurada: al facturar se toma la que
   /// tenga entonces, y si sigue sin tenerla no se factura.
   tasaIva        TasaIva?
+  /// "Instrucciones especiales" que escribio el cliente para este platillo
+  /// en Alimentos Preparados. Null en lo demas.
+  instrucciones  String?
 
   cargas CargaRepartidor[]
 
@@ -1163,11 +1179,14 @@ enum ModoAlimentos {
 
 /// Pedido de Alimentos Preparados (`POST /alimentos/pedidos`).
 ///
-/// Va aparte de `Pedido` a proposito: no paga en la app, no pasa por rutas,
-/// cortes, cashback ni inventario; el negocio lo atiende a mano por WhatsApp.
-/// Meterlo en `pedidos` lo haria aparecer en todos esos flujos. Se guarda para
-/// que quede constancia de lo pedido y de sus instrucciones aunque el mensaje
-/// de WhatsApp no llegue a enviarse.
+/// Desde 20261222 es solo la cabecera que agrupa los dias: cada dia es un
+/// `Pedido` normal a domicilio (`Pedido.pedidoAlimentosId`), que aparta ATP,
+/// pasa por Operaciones, Rutas, cortes y cashback como cualquier compra. El
+/// folio corto ("A-2") es el que cita el mensaje de WhatsApp.
+///
+/// Los anteriores a ese cambio no tienen pedidos: guardaban sus platillos en
+/// `items` y sus pasos en `entregas`, y Operaciones los sigue mostrando en su
+/// bloque aparte hasta que se entreguen.
 ///
 /// El dueno es un cliente o un prospecto: por eso `duenioId` va sin llave
 /// foranea. Al convertirse el prospecto conserva el id, asi que sigue apuntando
@@ -1195,6 +1214,9 @@ model PedidoAlimentos {
 
   creadoEn DateTime @default(now())
 
+  /// Un pedido por dia de entrega. Vacio en los anteriores al cambio.
+  pedidos  Pedido[]
+  /// Solo los anteriores al cambio (ver arriba).
   items    PedidoAlimentosItem[]
   entregas EntregaAlimentos[]
 

@@ -27,7 +27,8 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ErrorApi, http } from '@/api/http'
 import { useUiStore } from '@/stores/ui'
-import { dinero, fechaNumerica, nombreEstadoPedido } from '@/utils/formato'
+import { dinero, nombreEstadoPedido } from '@/utils/formato'
+import { coloniaDePedido, fechaDePedido } from '@/utils/alimentos'
 import SkeletonList from '@/components/SkeletonList.vue'
 import EntregaModal from './rutas/EntregaModal.vue'
 import NoEntregadoModal from './rutas/NoEntregadoModal.vue'
@@ -308,8 +309,7 @@ function alternar(id: string): void {
 }
 
 function colonia(pedido: PedidoEnRuta): string {
-  const d = pedido.direccion as Record<string, string | null> | null
-  return d?.colonia || '—'
+  return coloniaDePedido(pedido)
 }
 </script>
 
@@ -463,7 +463,7 @@ function colonia(pedido: PedidoEnRuta): string {
                 </td>
                 <td>{{ colonia(pedido) }}</td>
                 <td>{{ pedido.clienteNombre ?? '—' }}</td>
-                <td>{{ fechaNumerica(pedido.creadoEn) }}</td>
+                <td>{{ fechaDePedido(pedido) }}</td>
                 <td>
                   <span class="mini-tag">
                     {{ nombreEstadoPedido(pedido.estado, pedido.pago.estado) }}
@@ -572,7 +572,7 @@ function colonia(pedido: PedidoEnRuta): string {
                   </td>
                   <td>{{ colonia(pedido) }}</td>
                   <td>{{ pedido.clienteNombre ?? '—' }}</td>
-                  <td>{{ fechaNumerica(pedido.creadoEn) }}</td>
+                  <td>{{ fechaDePedido(pedido) }}</td>
                   <td class="num importe">{{ dinero(pedido.total) }}</td>
                   <td class="accion">
                     <button
