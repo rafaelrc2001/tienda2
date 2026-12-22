@@ -688,7 +688,7 @@ function elegir(clave: SubgrupoAlimento): void {
       />
 
       <label class="bloque-titulo chico" for="alimentos-horario">
-        <img :src="iconoReloj" alt="" />Horario de entrega
+        <img :src="iconoReloj" alt="" />Horarios disponibles
       </label>
       <select id="alimentos-horario" v-model="horario" class="select-input campo">
         <option :value="null" disabled>Elige un horario</option>
