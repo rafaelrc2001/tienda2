@@ -9,9 +9,12 @@
  * ahí) salen con candado: los mueve esa tienda desde la pestaña Operaciones de
  * su PDV (`pdv/VentanaOperacionesTienda.vue`), y la API ya los manda así.
  *
- * Arriba van los pedidos de Alimentos Preparados, un renglón por día de entrega
- * (`GET /admin/operaciones/alimentos`), con la misma fila de pasos. No apartan
- * inventario ni pasan por Rutas o Finanzas: «Entregado» lo da Operaciones.
+ * Los pedidos de Alimentos Preparados son pedidos normales (un pedido por día
+ * de entrega, `pedido.alimentos`): salen en la tabla con su día y su horario en
+ * la columna Fecha y siguen por Rutas como los demás. Arriba quedan, en su
+ * bloque aparte, los de Alimentos anteriores a ese cambio
+ * (`GET /admin/operaciones/alimentos`), que no apartan inventario ni pasan por
+ * Rutas: «Entregado» lo da Operaciones.
  *
  * La pantalla no decide nada: cada pedido llega con su `paso` calculado por la
  * API (siguiente estado, a quién le toca y por qué está bloqueado). Aquí solo
@@ -43,7 +46,7 @@ import {
   pasoDado,
   pasoDadoAlimentos,
 } from './operaciones/pasos'
-import { diaCorto, folioAlimentos } from '@/utils/alimentos'
+import { coloniaDePedido, diaCorto, fechaDePedido, folioAlimentos } from '@/utils/alimentos'
 import type {
   EntregaAlimentos,
   EstadoPago,
@@ -191,8 +194,7 @@ function clasePago(estado: EstadoPago): string {
 function colonia(pedido: PedidoEnPantalla): string {
   if (pedido.deTienda) return `🏪 ${pedido.deTienda.nombre}`
   if (pedido.metodoEntrega === 'TIENDA') return '🏪 Bodega'
-  const d = pedido.direccion as Record<string, string | null> | null
-  return d?.colonia || '—'
+  return coloniaDePedido(pedido)
 }
 
 function direccionCorta(pedido: PedidoEnPantalla): string {
@@ -215,6 +217,7 @@ const consulta = ref('')
 const visibles = computed(() =>
   filtrarPorTexto(pedidos.value, consulta.value, (pedido) => [
     pedido.folio,
+    pedido.alimentos ? `${folioAlimentos(pedido.alimentos.folio)} Alimentos` : '',
     colonia(pedido),
     pedido.clienteNombre,
     etiquetaEstado(pedido),
@@ -511,7 +514,7 @@ function marcarTodos(): void {
               <td>{{ colonia(pedido) }}</td>
               <!-- Solo el nombre: cómo se entrega va en el detalle. -->
               <td>{{ pedido.clienteNombre ?? '—' }}</td>
-              <td>{{ fechaNumerica(pedido.creadoEn) }}</td>
+              <td>{{ fechaDePedido(pedido) }}</td>
               <td>
                 <span class="pastilla estado">{{ etiquetaEstado(pedido) }}</span>
               </td>
@@ -569,8 +572,16 @@ function marcarTodos(): void {
                   <ul class="renglones">
                     <li v-for="item in pedido.items" :key="item.productoId">
                       <strong>{{ item.cantidad }}-</strong>{{ item.nombre }}
+                      <span v-if="item.instrucciones" class="instrucciones">
+                        Instrucciones: {{ item.instrucciones }}
+                      </span>
                     </li>
                   </ul>
+
+                  <p v-if="pedido.alimentos" class="nota">
+                    Alimentos preparados {{ folioAlimentos(pedido.alimentos.folio) }} · entregar el
+                    {{ diaCorto(pedido.alimentos.fecha) }} de {{ pedido.alimentos.horario }}
+                  </p>
 
                   <dl class="cuentas">
                     <div>

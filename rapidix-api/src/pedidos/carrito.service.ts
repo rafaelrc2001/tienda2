@@ -809,6 +809,8 @@ export class CarritoService {
     descuento: Decimal = new Decimal(0),
     billeteraSolicitada: Decimal = new Decimal(0),
     metodoEntrega: MetodoEntrega = MetodoEntrega.DOMICILIO,
+    /** Alimentos Preparados: va a domicilio pero no cobra envio. */
+    sinEnvio = false,
   ): DesgloseCarrito {
     const { subtotal } = carrito;
 
@@ -816,6 +818,7 @@ export class CarritoService {
     // prototipo: el cupon no debe hacer perder el envio gratis. Quien recoge
     // en tienda no paga envio.
     const envio =
+      sinEnvio ||
       metodoEntrega === MetodoEntrega.TIENDA ||
       subtotal.greaterThanOrEqualTo(config.montoEnvioGratis)
         ? new Decimal(0)

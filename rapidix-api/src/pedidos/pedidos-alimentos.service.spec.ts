@@ -3,6 +3,8 @@ import { EstadoAlimentos, ModoAlimentos, Prisma } from '@prisma/client';
 import {
   PedidosAlimentosService,
   aEntregaDto,
+  direccionDeAlimentos,
+  instruccionesDelDia,
   ordenEntregas,
   siguientePaso,
   motivoDiasInvalidos,
@@ -54,28 +56,38 @@ describe('PedidosAlimentosService.crear', () => {
 
   function armar(lineasPorDia: ReturnType<typeof linea>[][]) {
     let llamada = 0;
+    const subtotal = (lineas: ReturnType<typeof linea>[]) =>
+      lineas.reduce((s, l) => s.add(l.importe), D(0));
     const carrito = {
       resolver: jest.fn(async () => {
         const lineas = lineasPorDia[llamada++];
-        return {
-          lineas,
-          subtotal: lineas.reduce((s, l) => s.add(l.importe), D(0)),
-        };
+        return { lineas, subtotal: subtotal(lineas) };
       }),
     };
-    const prisma = {
+    const tx = {
       pedidoAlimentos: {
-        create: jest.fn(async ({ data }: { data: { total: Prisma.Decimal } }) => ({
-          id: 'p1',
-          folio: 7,
-          total: data.total,
-        })),
+        create: jest.fn(async () => ({ id: 'g1', folio: 7 })),
+        update: jest.fn(async () => ({})),
       },
-      cliente: { findUnique: jest.fn(async () => ({ nombre: ' Ana ' })) },
+    };
+    const prisma = {
+      $transaction: jest.fn(async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx)),
+      cliente: {
+        findUnique: jest.fn(async () => ({ nombre: ' Ana ', telefono: '9211234567' })),
+      },
       prospecto: { findUnique: jest.fn(async () => null) },
     };
-    const servicio = new PedidosAlimentosService(prisma as never, carrito as never);
-    return { servicio, prisma, carrito };
+    let dia = 0;
+    const pedidos = {
+      // Cada dia cuesta lo que sus lineas: sin envio.
+      crear: jest.fn(async () => ({ total: subtotal(lineasPorDia[dia++]).toNumber() })),
+    };
+    const servicio = new PedidosAlimentosService(
+      prisma as never,
+      carrito as never,
+      pedidos as never,
+    );
+    return { servicio, prisma, carrito, tx, pedidos };
   }
 
   const base: CrearPedidoAlimentosDto = {
@@ -90,8 +102,8 @@ describe('PedidosAlimentosService.crear', () => {
     horario: '1:00 – 1:30 PM',
   };
 
-  it('guarda cada platillo con su dia, su importe y sus instrucciones', async () => {
-    const { servicio, prisma } = armar([[linea('a', 2, 120)], [linea('b', 1, 45.5)]]);
+  it('crea un pedido normal a domicilio por dia, dentro de una sola transaccion', async () => {
+    const { servicio, tx, pedidos } = armar([[linea('a', 2, 120)], [linea('b', 1, 45.5)]]);
     const res = await servicio.crear('cli-1', {
       ...base,
       dias: [
@@ -103,48 +115,56 @@ describe('PedidosAlimentosService.crear', () => {
       ],
     });
 
-    expect(res).toEqual({ id: 'p1', folio: 7, total: 165.5 });
-    const data = prisma.pedidoAlimentos.create.mock.calls[0][0].data as unknown as Record<
-      string,
-      unknown
-    > & {
-      items: { create: Record<string, unknown>[] };
-    };
-    expect(data).toMatchObject({
-      duenioId: 'cli-1',
-      nombreCliente: 'Ana',
-      direccion: 'Calle 1, Centro',
-      referencia: 'porton verde',
-      recibe: null,
-      horarioInicio: 780,
-    });
-    expect(data.items.create).toEqual([
+    // El folio es el de la cabecera ("A-7") y el total, lo que suman los pedidos.
+    expect(res).toEqual({ id: 'g1', folio: 7, total: 165.5 });
+    expect(tx.pedidoAlimentos.create.mock.calls[0]).toEqual([
       expect.objectContaining({
-        productoId: 'a',
-        cantidad: 2,
-        fecha: new Date('2026-12-18T00:00:00Z'),
-        instrucciones: 'sin cebolla',
+        data: expect.objectContaining({
+          duenioId: 'cli-1',
+          nombreCliente: 'Ana',
+          direccion: 'Calle 1, Centro',
+          referencia: 'porton verde',
+          recibe: null,
+          horarioInicio: 780,
+        }),
       }),
-      expect.objectContaining({ productoId: 'b', instrucciones: null }),
     ]);
-    // Una entrega por dia, que es lo que avanza Operaciones.
-    expect(data.entregas).toEqual({
-      create: [
-        { fecha: new Date('2026-12-18T00:00:00Z') },
-        { fecha: new Date('2026-12-19T00:00:00Z') },
-      ],
+    expect(tx.pedidoAlimentos.update).toHaveBeenCalledWith({
+      where: { id: 'g1' },
+      data: { total: D(165.5) },
     });
+
+    expect(pedidos.crear).toHaveBeenCalledTimes(2);
+    const [duenio, datos, mostrador, enCurso, dia] = pedidos.crear.mock.calls[0] as unknown as [
+      string,
+      Record<string, unknown>,
+      unknown,
+      unknown,
+      { grupoId: string; fecha: Date; instrucciones: Map<string, string | null> },
+    ];
+    expect(duenio).toBe('cli-1');
+    expect(datos).toEqual({
+      items: [{ productoId: 'a', cantidad: 2 }],
+      metodoEntrega: 'DOMICILIO',
+      metodoPago: 'EFECTIVO',
+    });
+    expect(mostrador).toBeUndefined();
+    expect(enCurso).toBe(tx);
+    expect(dia.grupoId).toBe('g1');
+    expect(dia.fecha).toEqual(new Date('2026-12-18T00:00:00Z'));
+    expect(dia.instrucciones.get('a')).toBe('sin cebolla');
   });
 
   it('no guarda productos que no son alimentos preparados', async () => {
-    const { servicio, prisma } = armar([[linea('a', 1, 30, 'Abarrotes')]]);
+    const { servicio, prisma, pedidos } = armar([[linea('a', 1, 30, 'Abarrotes')]]);
     await expect(
       servicio.crear('cli-1', {
         ...base,
         dias: [{ fecha: '2026-12-18', items: [{ productoId: 'a', cantidad: 1 }] }],
       }),
     ).rejects.toBeInstanceOf(BadRequestException);
-    expect(prisma.pedidoAlimentos.create).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(pedidos.crear).not.toHaveBeenCalled();
   });
 
   it('si algo se agoto no guarda nada', async () => {
@@ -157,7 +177,57 @@ describe('PedidosAlimentosService.crear', () => {
         dias: [{ fecha: '2026-12-18', items: [{ productoId: 'a', cantidad: 1 }] }],
       }),
     ).rejects.toBeInstanceOf(ConflictException);
-    expect(prisma.pedidoAlimentos.create).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('si a un dia no le alcanza el inventario, el error sale y la transaccion no se confirma', async () => {
+    const { servicio, pedidos } = armar([[linea('a', 1, 30)], [linea('b', 1, 30)]]);
+    pedidos.crear
+      .mockResolvedValueOnce({ total: 30 })
+      .mockRejectedValueOnce(new ConflictException('inventario insuficiente'));
+    await expect(
+      servicio.crear('cli-1', {
+        ...base,
+        dias: [
+          { fecha: '2026-12-18', items: [{ productoId: 'a', cantidad: 1 }] },
+          { fecha: '2026-12-19', items: [{ productoId: 'b', cantidad: 1 }] },
+        ],
+      }),
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+});
+
+describe('instruccionesDelDia', () => {
+  it('junta las instrucciones de un platillo repetido', () => {
+    const mapa = instruccionesDelDia([
+      { productoId: 'a', instrucciones: 'sin cebolla' },
+      { productoId: 'a', instrucciones: ' salsa aparte ' },
+      { productoId: 'b' },
+    ]);
+    expect(mapa.get('a')).toBe('sin cebolla salsa aparte');
+    expect(mapa.get('b')).toBeNull();
+  });
+});
+
+describe('direccionDeAlimentos', () => {
+  it('lleva las llaves del checkout, con la linea del mapa en calle', () => {
+    expect(
+      direccionDeAlimentos(
+        { direccion: ' Colonia Mayito, Villahermosa ', lat: 18, lng: -92.9, recibe: '  ' },
+        { nombre: 'Ana', telefono: '9211234567' },
+      ),
+    ).toEqual({
+      quienRecibe: 'Ana',
+      telefono: '9211234567',
+      calle: 'Colonia Mayito, Villahermosa',
+      colonia: null,
+      cp: null,
+      ciudad: null,
+      estado: null,
+      referencias: null,
+      lat: 18,
+      lng: -92.9,
+    });
   });
 });
 

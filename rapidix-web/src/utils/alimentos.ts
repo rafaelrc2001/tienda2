@@ -1,5 +1,5 @@
-import { dinero } from '@/utils/formato'
-import type { SubgrupoAlimento } from '@/api/tipos'
+import { dinero, fechaNumerica } from '@/utils/formato'
+import type { Pedido, SubgrupoAlimento } from '@/api/tipos'
 
 /**
  * Subgrupos, días, horarios y mensaje de un pedido de Alimentos Preparados.
@@ -106,6 +106,26 @@ export function diaCorto(clave: string): string {
   const [anio, mes, dia] = clave.split('-').map(Number)
   const fecha = new Date(anio!, mes! - 1, dia!)
   return `${DIAS[fecha.getDay()]} ${String(dia).padStart(2, '0')}/${String(mes).padStart(2, '0')}`
+}
+
+/**
+ * La columna Fecha de Operaciones y Rutas: en un pedido de Alimentos, cuándo
+ * hay que entregarlo («Mar 22/12 · 10:00 – 10:30 AM»), que es lo que ordena la
+ * cocina y la ruta; en los demás, cuándo se pidió.
+ */
+export function fechaDePedido(pedido: Pick<Pedido, 'alimentos' | 'creadoEn'>): string {
+  return pedido.alimentos
+    ? `${diaCorto(pedido.alimentos.fecha)} · ${pedido.alimentos.horario}`
+    : fechaNumerica(pedido.creadoEn)
+}
+
+/**
+ * La colonia de la dirección congelada en un pedido a domicilio. Los de
+ * Alimentos no la llevan aparte: su dirección es la línea del mapa, en `calle`.
+ */
+export function coloniaDePedido(pedido: Pick<Pedido, 'direccion'>): string {
+  const d = pedido.direccion as Record<string, string | null> | null
+  return d?.colonia || d?.calle || '—'
 }
 
 export interface LineaComanda {

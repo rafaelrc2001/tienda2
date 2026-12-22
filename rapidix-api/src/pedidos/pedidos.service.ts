@@ -53,6 +53,7 @@ const INCLUIR_PEDIDO = {
   // Para el canal y `deTienda`: el pedido de mostrador no lleva `tiendaId`, su
   // tienda es la del turno en el que se capturo.
   turno: { select: { tienda: { select: { id: true, nombre: true } } } },
+  pedidoAlimentos: { select: { folio: true } },
   factura: {
     select: {
       estado: true,
@@ -75,6 +76,7 @@ const INCLUIR_PEDIDO = {
 /** El canal de lo que no paso por ninguna tienda. */
 const CANAL_APP = 'App';
 const CANAL_RUTA = 'Ruta';
+const CANAL_ALIMENTOS = 'Alimentos';
 
 export interface PedidoDto {
   id: string;
@@ -180,6 +182,12 @@ export interface PedidoDto {
   deTienda: { id: string; nombre: string } | null;
   /** Snapshot de la direccion del pedido; `null` si se recoge en tienda. */
   direccion: Record<string, unknown> | null;
+  /**
+   * Un dia de un pedido de Alimentos Preparados: el folio corto de su orden
+   * ("A-2" en WhatsApp), el dia (`2026-12-22`) y el rango de entrega. `null`
+   * en los demas pedidos.
+   */
+  alimentos: { folio: number; fecha: string; horario: string } | null;
   cupon: { code: string; titulo: string } | null;
   items: {
     /** El renglon (`PedidoItem.id`): Finanzas le cambia el precio por aqui. */
@@ -193,6 +201,8 @@ export interface PedidoDto {
     precioOriginal: number | null;
     cantidad: number;
     importe: number;
+    /** "Instrucciones especiales" de un platillo de Alimentos; `null` si no hay. */
+    instrucciones: string | null;
   }[];
   /**
    * Se confirmo en el mostrador sin que la tienda tuviera todo ("Permitir
@@ -258,6 +268,23 @@ export interface VentaEnMostrador {
   sinInventario?: boolean;
 }
 
+/**
+ * Un dia de un pedido de Alimentos Preparados (`PedidosAlimentosService`). Es un
+ * pedido normal a domicilio con tres diferencias: no cobra envio, la direccion
+ * llega armada desde la pantalla de Alimentos (un punto en el mapa, no el
+ * formulario del checkout) y no toca el carrito ni la direccion del perfil.
+ */
+export interface DiaDeAlimentos {
+  /** La cabecera (`PedidoAlimentos`) que junta los dias de la misma orden. */
+  grupoId: string;
+  fecha: Date;
+  horarioInicio: number;
+  horario: string;
+  direccion: Prisma.InputJsonObject;
+  /** Las "Instrucciones especiales" de cada platillo, por `productoId`. */
+  instrucciones: Map<string, string | null>;
+}
+
 @Injectable()
 export class PedidosService {
   private readonly logger = new Logger(PedidosService.name);
@@ -305,21 +332,26 @@ export class PedidosService {
    *
    * Con `enCurso` corre dentro de esa transaccion en vez de abrir la suya: la
    * correccion de un pedido del PDV cancela el equivocado y crea el bueno en
-   * una sola, para que nunca quede uno sin el otro.
+   * una sola, para que nunca quede uno sin el otro. Tambien Alimentos crea los
+   * dias de una orden en una sola (`alimentos`): o se apartan todos o ninguno.
    */
   async crear(
     duenioId: string,
     dto: DatosDelPedido,
     mostrador?: VentaEnMostrador,
     enCurso?: Prisma.TransactionClient,
+    alimentos?: DiaDeAlimentos,
   ): Promise<PedidoDto> {
     // `duenioId` puede ser un cliente o un prospecto: este es el pedido que lo
     // convierte. Todavia no se toca nada, solo se comprueba que existe en
-    // alguna de las dos tablas.
-    const cliente = await this.prisma.cliente.findUnique({ where: { id: duenioId } });
+    // alguna de las dos tablas. Dentro de una transaccion en curso se lee con
+    // ella: el segundo dia de Alimentos ya tiene que ver al prospecto que el
+    // primero convirtio en cliente.
+    const lector = enCurso ?? this.prisma;
+    const cliente = await lector.cliente.findUnique({ where: { id: duenioId } });
     const prospecto = cliente
       ? null
-      : await this.prisma.prospecto.findUnique({ where: { id: duenioId } });
+      : await lector.prospecto.findUnique({ where: { id: duenioId } });
 
     const quien = cliente ?? prospecto;
     if (!quien) throw new NotFoundException('Cliente no encontrado');
@@ -395,6 +427,7 @@ export class PedidosService {
         descuento,
         new Decimal(0),
         metodoEntrega,
+        alimentos !== undefined,
       );
       const billetera = CarritoService.validarBilletera(usarBilletera, saldo, sinBilletera.total);
       if (billetera.error) {
@@ -412,6 +445,7 @@ export class PedidosService {
         descuento,
         billetera.monto,
         metodoEntrega,
+        alimentos !== undefined,
       );
       const { envio, recargoFuera, total, aPagar } = desglose;
 
@@ -512,7 +546,14 @@ export class PedidosService {
           vendidoSinInventario: mostrador?.sinInventario === true,
           turnoId: mostrador?.turnoId ?? null,
           tiendaId: tiendaDeRecogida?.id ?? null,
-          direccion: PedidosService.copiaDireccion(metodoEntrega, dto.direccion),
+          direccion:
+            alimentos?.direccion ?? PedidosService.copiaDireccion(metodoEntrega, dto.direccion),
+          ...(alimentos && {
+            pedidoAlimentosId: alimentos.grupoId,
+            fechaEntrega: alimentos.fecha,
+            horarioInicio: alimentos.horarioInicio,
+            horarioEntrega: alimentos.horario,
+          }),
           items: {
             create: carrito.lineas.map((l) => ({
               productoId: l.productoId,
@@ -522,6 +563,7 @@ export class PedidosService {
               precioUnitario: l.precioUnitario,
               cantidad: l.cantidad,
               tasaIva: l.tasaIva,
+              instrucciones: alimentos?.instrucciones.get(l.productoId) ?? null,
             })),
           },
         },
@@ -599,15 +641,17 @@ export class PedidosService {
           // —y no fiarse de que el navegador mande el vacio— evita que quien
           // entre manana desde otro telefono se encuentre repetido lo que ya
           // compro. Lo comprado en mostrador no viene de ese carrito: el que
-          // tuviera a medias en la app se le respeta.
-          ...(!mostrador && {
-            carrito: Prisma.DbNull,
-            carritoEn: null,
-            // La direccion de este pedido ya quedo copiada en el y en el
-            // perfil: el siguiente checkout vuelve a partir del perfil.
-            borradorEntrega: Prisma.DbNull,
-            ...PedidosService.direccionParaPerfil(metodoEntrega, dto.direccion),
-          }),
+          // tuviera a medias en la app se le respeta. Lo de Alimentos tampoco,
+          // y su punto en el mapa no es la direccion de su perfil.
+          ...(!mostrador &&
+            !alimentos && {
+              carrito: Prisma.DbNull,
+              carritoEn: null,
+              // La direccion de este pedido ya quedo copiada en el y en el
+              // perfil: el siguiente checkout vuelve a partir del perfil.
+              borradorEntrega: Prisma.DbNull,
+              ...PedidosService.direccionParaPerfil(metodoEntrega, dto.direccion),
+            }),
         },
       });
 
@@ -1009,8 +1053,10 @@ export class PedidosService {
         precioUnitario: Decimal;
         precioOriginal: Decimal | null;
         cantidad: number;
+        instrucciones: string | null;
       }[];
       cupon?: { code: string; title: string } | null;
+      pedidoAlimentos?: { folio: number } | null;
       pagos: {
         id: string;
         monto: Decimal;
@@ -1092,11 +1138,19 @@ export class PedidosService {
       canal:
         pedido.turno?.tienda.nombre ??
         pedido.tienda?.nombre ??
-        (pedido.porFaltante ? CANAL_RUTA : CANAL_APP),
+        (pedido.porFaltante ? CANAL_RUTA : pedido.pedidoAlimentosId ? CANAL_ALIMENTOS : CANAL_APP),
       deTienda:
         pedido.turno?.tienda ??
         (pedido.tienda ? { id: pedido.tienda.id, nombre: pedido.tienda.nombre } : null),
       direccion: PedidosService.direccionLeida(pedido.direccion),
+      alimentos:
+        pedido.pedidoAlimentos && pedido.fechaEntrega
+          ? {
+              folio: pedido.pedidoAlimentos.folio,
+              fecha: pedido.fechaEntrega.toISOString().slice(0, 10),
+              horario: pedido.horarioEntrega ?? '',
+            }
+          : null,
       cupon: pedido.cupon ? { code: pedido.cupon.code, titulo: pedido.cupon.title } : null,
       // El renglon que el cliente no acepto en la puerta queda en cero: el
       // pedido es lo que se entrego y ese producto ya no forma parte de el.
@@ -1112,6 +1166,7 @@ export class PedidosService {
           precioOriginal: i.precioOriginal?.toNumber() ?? null,
           cantidad: i.cantidad,
           importe: importeDeLinea(i.precioUnitario, i.cantidad).toNumber(),
+          instrucciones: i.instrucciones,
         })),
       vendidoSinInventario: pedido.vendidoSinInventario,
       pendientes:
