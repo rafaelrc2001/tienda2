@@ -6,7 +6,11 @@ import {
 } from '@nestjs/common';
 import { EstadoAlimentos, MetodoEntrega, MetodoPago, ModoAlimentos, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { esCategoriaAlimentos } from '../catalogo/alimentos';
+import {
+  esCategoriaAlimentos,
+  faltantesDeAlimentos,
+  mensajeSinExistencia,
+} from '../catalogo/alimentos';
 import { CarritoService } from './carrito.service';
 import { PedidosService } from './pedidos.service';
 import {
@@ -197,7 +201,8 @@ export function direccionDeAlimentos(
  * Guarda los pedidos de Alimentos Preparados.
  *
  * Cada dia es un pedido normal a domicilio (`PedidosService.crear`): aparta ATP
- * si el control de inventario esta encendido, se agota solo al llegar a cero y
+ * **siempre**, aunque el control de inventario este apagado (sin existencia
+ * no se pide: 409 `SIN_EXISTENCIA_ALIMENTOS`), se agota solo al llegar a cero y
  * sigue por Operaciones, Rutas, cortes y cashback como cualquier compra. No
  * cobra envio. Todos los dias van en una sola transaccion: si a uno no le
  * alcanza el inventario o algo se agoto, no se guarda ninguno.
@@ -229,6 +234,27 @@ export class PedidosAlimentosService {
       throw new BadRequestException(
         `Estos productos no son alimentos preparados: ${[...new Set(ajenos.map((l) => l.nombre))].join(', ')}.`,
       );
+    }
+
+    // Sin existencia no se pide, este encendido o no `controlInventario`. Aqui
+    // es para dar un mensaje con lo que queda; quien de verdad impide el
+    // negativo es la guardia del `UPDATE` al apartar (`registrarVenta`), que
+    // tambien frena dos pedidos simultaneos por el ultimo platillo.
+    const lineas = resueltos.flatMap((c) => c.lineas);
+    const existencias = await this.prisma.producto.findMany({
+      where: { id: { in: [...new Set(lineas.map((l) => l.productoId))] } },
+      select: { id: true, aptInventario: true },
+    });
+    const faltantes = faltantesDeAlimentos(
+      lineas,
+      new Map(existencias.map((p) => [p.id, p.aptInventario])),
+    );
+    if (faltantes.length > 0) {
+      throw new ConflictException({
+        statusCode: 409,
+        code: 'SIN_EXISTENCIA_ALIMENTOS',
+        message: mensajeSinExistencia(faltantes),
+      });
     }
 
     const duenio = await this.duenio(duenioId);

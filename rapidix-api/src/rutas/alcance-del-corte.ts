@@ -1,4 +1,5 @@
 import { EstadoPedido, Prisma } from '@prisma/client';
+import { controlaInventario } from '../catalogo/alimentos';
 import {
   CargaLiquidable,
   devueltoDelRenglon,
@@ -156,7 +157,8 @@ export interface RenglonADescargar {
   productoId: string;
   cantidadCargada: number;
   cantidadEntregada: number;
-  pedido: { folio: string; estado: EstadoPedido };
+  /** `pedidoAlimentosId`: Alimentos mueve inventario aunque el control este apagado. */
+  pedido: { folio: string; estado: EstadoPedido; pedidoAlimentosId: string | null };
 }
 
 export interface PedidoQueRegresa {
@@ -195,6 +197,8 @@ export interface PlanDeDescarga {
  * Con el control de inventario apagado no se libera ni vuelve nada al fisico,
  * igual que en el checkout: devolver a una bodega que nadie ha capturado
  * inventaria existencia. El pedido que no se entrego vuelve a la cola igual.
+ * Los de Alimentos Preparados son la excepcion, como en el checkout: esos
+ * apartaron y salieron del fisico siempre (`controlaInventario`).
  *
  * Son dos cuentas distintas. **Al fisico** (`alFisico`) vuelve todo lo que
  * baja del camion, sea de quien sea: salio del estante al recolectarse.
@@ -214,6 +218,8 @@ export function planDeDescarga(
 ): PlanDeDescarga {
   const cierres: PlanDeDescarga['cierres'] = [];
   const porPedido = new Map<string, PedidoQueRegresa>();
+  /** Los pedidos cuyo inventario se mueve (ver `controlaInventario`). */
+  const controlados = new Set<string>();
 
   for (const renglon of renglones) {
     const devueltas = renglon.cantidadCargada - renglon.cantidadEntregada;
@@ -221,12 +227,17 @@ export function planDeDescarga(
     if (devueltas <= 0) continue;
 
     const entregado = renglon.pedido.estado === EstadoPedido.ENTREGADO;
+    const controla = controlaInventario(
+      controlInventario,
+      renglon.pedido.pedidoAlimentosId !== null,
+    );
+    if (controla) controlados.add(renglon.pedidoId);
     const pedido = porPedido.get(renglon.pedidoId) ?? {
       pedidoId: renglon.pedidoId,
       folio: renglon.pedido.folio,
       estado: renglon.pedido.estado,
       lineas: [],
-      liberaInventario: controlInventario && entregado,
+      liberaInventario: controla && entregado,
       vuelveACola: !entregado,
       alFisico: [],
     };
@@ -253,7 +264,7 @@ export function planDeDescarga(
       })
       .filter((linea) => linea.cantidad > 0);
 
-    if (controlInventario) pedido.alFisico = bajaron;
+    if (controlados.has(pedido.pedidoId)) pedido.alFisico = bajaron;
     // El que no libera conserva sus lineas enteras: son lo que su pedido lleva
     // de vuelta, no lo que se libera.
     if (pedido.liberaInventario) pedido.lineas = bajaron;

@@ -98,11 +98,20 @@ function medirFoto(id: string, evento: Event): void {
 
 const subgrupo = ref<SubgrupoAlimento>('COMIDA')
 
+/**
+ * Un platillo sin existencia no se pide, aunque el negocio tenga apagado el
+ * control de inventario: la API lo rechaza (409 `SIN_EXISTENCIA_ALIMENTOS`).
+ * Aquí solo se avisa antes, con «Agotado» y el «+» topado en lo que hay.
+ */
+function sinExistencia(p: Producto): boolean {
+  return p.agotado || p.aptInventario <= 0
+}
+
 /** Los agotados van al final, como en la Tienda. */
 const platillos = computed(() =>
   productos.value
     .filter((p) => p.subgrupo === subgrupo.value)
-    .sort((a, b) => Number(a.agotado) - Number(b.agotado)),
+    .sort((a, b) => Number(sinExistencia(a)) - Number(sinExistencia(b))),
 )
 
 const nombrePestana = computed(() => SUBGRUPOS.find((s) => s.valor === subgrupo.value)?.etiqueta)
@@ -132,6 +141,21 @@ function fijar(id: string, cantidad: number): void {
     abiertas.value[id] = false
   }
   pedidos.value[diaActivo.value] = delDia
+}
+
+/**
+ * Cuántos lleva de un platillo en los días que se van a pedir. En «Toda la
+ * semana» se suman todos: cada día aparta del mismo saldo.
+ */
+function pedidoEnTotal(id: string): number {
+  return dias
+    .filter((dia) => modo.value === 'semana' || dia.clave === diaActivo.value)
+    .reduce((n, dia) => n + (pedidos.value[dia.clave]?.[id] ?? 0), 0)
+}
+
+/** Ya lleva todo lo que hay: el «+» no suma más. */
+function alTope(p: Producto): boolean {
+  return pedidoEnTotal(p.id) >= p.aptInventario
 }
 
 /** «Instrucciones especiales» por día y por platillo, como las cantidades. */
@@ -488,7 +512,7 @@ function elegir(clave: SubgrupoAlimento): void {
         v-for="platillo in platillos"
         :key="platillo.id"
         class="platillo"
-        :class="{ agotado: platillo.agotado }"
+        :class="{ agotado: sinExistencia(platillo) }"
       >
         <!-- Sin foto el recuadro queda vacío, como en la Tienda. -->
         <img
@@ -505,7 +529,7 @@ function elegir(clave: SubgrupoAlimento): void {
           <p v-if="platillo.descripcion" class="descripcion">{{ platillo.descripcion }}</p>
           <p class="precio">{{ dinero(platillo.precioVenta) }} <span class="moneda">MXN</span></p>
 
-          <p v-if="platillo.agotado" class="agregar sin-existencia">Agotado</p>
+          <p v-if="sinExistencia(platillo)" class="agregar sin-existencia">Agotado</p>
           <div v-else-if="cantidades[platillo.id]" class="stepper">
             <button
               type="button"
@@ -519,18 +543,25 @@ function elegir(clave: SubgrupoAlimento): void {
             <button
               type="button"
               class="mas"
+              :disabled="alTope(platillo)"
               :aria-label="`Añadir un ${platillo.nombre}`"
               @click="fijar(platillo.id, (cantidades[platillo.id] ?? 0) + 1)"
             >
               +
             </button>
           </div>
-          <button v-else type="button" class="agregar" @click="fijar(platillo.id, 1)">
+          <button
+            v-else
+            type="button"
+            class="agregar"
+            :disabled="alTope(platillo)"
+            @click="fijar(platillo.id, 1)"
+          >
             + Agregar
           </button>
 
           <!-- Aparece con la primera unidad; se despliega solo si quiere escribir algo. -->
-          <div v-if="!platillo.agotado && cantidades[platillo.id]" class="instrucciones">
+          <div v-if="!sinExistencia(platillo) && cantidades[platillo.id]" class="instrucciones">
             <button
               type="button"
               class="instrucciones-boton"
@@ -1008,6 +1039,13 @@ img.foto.vertical {
   background: var(--terracotta);
   border: none;
   color: var(--white);
+}
+
+/* Ya lleva todo lo que hay del platillo. */
+.stepper .mas:disabled,
+.agregar:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 .instrucciones {
