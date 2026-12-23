@@ -4,6 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ConfiguracionService } from '../configuracion/configuracion.service';
 import { TiendasService } from '../tiendas/tiendas.service';
 import { CatalogoService, ProductoDto } from './catalogo.service';
+import { esCategoriaAlimentos } from './alimentos';
 
 /** Producto del catalogo con lo que este cliente ha hecho con el. */
 export interface ProductoRecomendadoDto extends ProductoDto {
@@ -151,6 +152,9 @@ export class RecomendacionesService {
 
     for (const producto of productos) {
       const nombre = producto.categoria.nombre;
+      // Los platillos tienen su propia pantalla (Alimentos Preparados), con dia
+      // y horario de entrega: en la Tienda no se venden.
+      if (esCategoriaAlimentos(nombre)) continue;
       const familia = familias.get(nombre) ?? {
         categoria: nombre,
         prioridad: producto.categoria.prioridad,
