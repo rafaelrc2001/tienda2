@@ -28,6 +28,7 @@ import { CashbackService } from '../cashback/cashback.service';
 import { importeDeLinea, precioUnitario } from '../catalogo/precios';
 import { CarritoService } from './carrito.service';
 import { InventarioService } from '../inventario/inventario.service';
+import { controlaInventario } from '../catalogo/alimentos';
 import { TiendasService } from '../tiendas/tiendas.service';
 import { CrearPedidoDto, DireccionEntregaDto } from './dto/carrito.dto';
 import { ActorDeBitacora, registrarEnBitacora } from './bitacora';
@@ -621,7 +622,14 @@ export class PedidosService {
       // Lo que se lleva en el mostrador del punto de venta o se recoge en una
       // tienda tampoco pasa por aqui: no sale de bodega sino del inventario de
       // la tienda, y eso lo descuenta la entrega.
-      if (config.controlInventario && !saleDeLaTienda) {
+      //
+      // Alimentos Preparados aparta siempre, con el control encendido o no: un
+      // platillo sin existencia no se vende, y la guardia de `registrarVenta`
+      // impide que el saldo quede en negativo (ver `controlaInventario`).
+      if (
+        controlaInventario(config.controlInventario, alimentos !== undefined) &&
+        !saleDeLaTienda
+      ) {
         await this.inventario.registrarVenta(
           tx,
           pedido.id,

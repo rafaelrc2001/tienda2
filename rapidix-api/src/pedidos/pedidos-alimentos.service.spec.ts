@@ -54,7 +54,11 @@ describe('PedidosAlimentosService.crear', () => {
     importe: D(importe),
   });
 
-  function armar(lineasPorDia: ReturnType<typeof linea>[][]) {
+  /** Lo liberado para venta de cada platillo; 99 a los que no se mencionan. */
+  function armar(
+    lineasPorDia: ReturnType<typeof linea>[][],
+    existencias: Record<string, number> = {},
+  ) {
     let llamada = 0;
     const subtotal = (lineas: ReturnType<typeof linea>[]) =>
       lineas.reduce((s, l) => s.add(l.importe), D(0));
@@ -76,6 +80,11 @@ describe('PedidosAlimentosService.crear', () => {
         findUnique: jest.fn(async () => ({ nombre: ' Ana ', telefono: '9211234567' })),
       },
       prospecto: { findUnique: jest.fn(async () => null) },
+      producto: {
+        findMany: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
+          where.id.in.map((id) => ({ id, aptInventario: existencias[id] ?? 99 })),
+        ),
+      },
     };
     let dia = 0;
     const pedidos = {
@@ -177,6 +186,35 @@ describe('PedidosAlimentosService.crear', () => {
         dias: [{ fecha: '2026-12-18', items: [{ productoId: 'a', cantidad: 1 }] }],
       }),
     ).rejects.toBeInstanceOf(ConflictException);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('un platillo en cero no se pide y no se abre la transaccion', async () => {
+    const { servicio, prisma, pedidos } = armar([[linea('a', 1, 30)]], { a: 0 });
+    const intento = servicio.crear('cli-1', {
+      ...base,
+      modo: ModoAlimentos.UNICO,
+      dias: [{ fecha: '2026-12-18', items: [{ productoId: 'a', cantidad: 1 }] }],
+    });
+    await expect(intento).rejects.toBeInstanceOf(ConflictException);
+    await expect(intento).rejects.toMatchObject({
+      response: { code: 'SIN_EXISTENCIA_ALIMENTOS' },
+    });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(pedidos.crear).not.toHaveBeenCalled();
+  });
+
+  it('la semana entera se compara contra la existencia, no cada dia por separado', async () => {
+    const { servicio, prisma } = armar([[linea('a', 2, 60)], [linea('a', 2, 60)]], { a: 3 });
+    await expect(
+      servicio.crear('cli-1', {
+        ...base,
+        dias: [
+          { fecha: '2026-12-18', items: [{ productoId: 'a', cantidad: 2 }] },
+          { fecha: '2026-12-19', items: [{ productoId: 'a', cantidad: 2 }] },
+        ],
+      }),
+    ).rejects.toMatchObject({ response: { message: expect.stringContaining('quedan 3') } });
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 

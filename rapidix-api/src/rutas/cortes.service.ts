@@ -1127,7 +1127,7 @@ export class CortesService {
         productoId: true,
         cantidadCargada: true,
         cantidadEntregada: true,
-        pedido: { select: { folio: true, estado: true } },
+        pedido: { select: { folio: true, estado: true, pedidoAlimentosId: true } },
       },
     });
 

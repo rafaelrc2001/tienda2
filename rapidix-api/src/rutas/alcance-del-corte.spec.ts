@@ -145,13 +145,14 @@ const renglon = (
   cargadas: number,
   entregadas: number,
   productoId = 'arroz',
+  pedidoAlimentosId: string | null = null,
 ): RenglonADescargar => ({
   id,
   pedidoId,
   productoId,
   cantidadCargada: cargadas,
   cantidadEntregada: entregadas,
-  pedido: { folio: `ORD-${pedidoId}`, estado },
+  pedido: { folio: `ORD-${pedidoId}`, estado, pedidoAlimentosId },
 });
 
 describe('planDeDescarga', () => {
@@ -195,6 +196,24 @@ describe('planDeDescarga', () => {
       false,
     );
     expect(plan.pedidos.map((p) => p.alFisico)).toEqual([[], []]);
+  });
+
+  it('con el control apagado, lo de Alimentos sí vuelve al físico y se libera', () => {
+    const plan = planDeDescarga(
+      [
+        renglon('c1', 'a', EstadoPedido.ENTREGADO, 3, 2, 'pechuga', 'grupo-1'),
+        renglon('c2', 'b', EstadoPedido.EN_RUTA, 2, 0, 'pechuga', 'grupo-2'),
+        renglon('c3', 'c', EstadoPedido.ENTREGADO, 5, 4),
+      ],
+      false,
+    );
+    expect(
+      plan.pedidos.map((p) => [p.pedidoId, p.liberaInventario, p.alFisico.length > 0]),
+    ).toEqual([
+      ['a', true, true],
+      ['b', false, true],
+      ['c', false, false],
+    ]);
   });
 
   it('lo cobrado como faltante no vuelve al físico', () => {

@@ -25,6 +25,7 @@ import { PedidoDto, PedidosService } from '../pedidos/pedidos.service';
 import { InventarioService } from '../inventario/inventario.service';
 import { ConfiguracionService } from '../configuracion/configuracion.service';
 import { importeDeLinea, ListasDePrecio, precioUnitario } from '../catalogo/precios';
+import { controlaInventario } from '../catalogo/alimentos';
 import { CashbackService } from '../cashback/cashback.service';
 import {
   EntregarPedidoDto,
@@ -552,7 +553,7 @@ export class RutasService {
         throw fallo;
       }
       await this.inventario.subirARuta(tx, pedido.items);
-      if (controlInventario) {
+      if (controlaInventario(controlInventario, pedido.pedidoAlimentosId !== null)) {
         await this.inventario.registrarSalidaARuta(tx, id, pedido.folio, pedido.items, {
           usuarioId: usuario.sub,
           usuarioNombre: usuario.nombre,
@@ -643,7 +644,7 @@ export class RutasService {
       await this.inventario.bajarDeRuta(tx, bajan);
       // Y vuelve al estante lo que recolectar saco del fisico. El apartado no
       // se toca: el pedido sigue siendo de su cliente.
-      if (controlInventario) {
+      if (controlaInventario(controlInventario, pedido.pedidoAlimentosId !== null)) {
         await this.inventario.registrarRegresoDeRuta(tx, id, pedido.folio, bajan, {
           usuarioId: usuario.sub,
           usuarioNombre: usuario.nombre,
@@ -1726,6 +1727,7 @@ export class RutasService {
       metodoPago: MetodoPago;
       total: Prisma.Decimal;
       pagadoConBilletera: Prisma.Decimal;
+      pedidoAlimentosId: string | null;
       items: { id: string; productoId: string; precioUnitario: Prisma.Decimal; cantidad: number }[];
     }
   > {
@@ -1744,6 +1746,8 @@ export class RutasService {
         metodoPago: true,
         total: true,
         pagadoConBilletera: true,
+        // Alimentos mueve inventario aunque el control este apagado.
+        pedidoAlimentosId: true,
         items: { select: { id: true, productoId: true, precioUnitario: true, cantidad: true } },
       },
     });
