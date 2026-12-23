@@ -446,6 +446,7 @@ async function confirmar(): Promise<void> {
     else window.location.href = enlace
     ui.exito(`Pedido ${folioAlimentos(creado.folio)} guardado.`)
     vaciar()
+    nuevoPedido()
   } catch (fallo) {
     ventana?.close()
     ui.errorDeApi(fallo)
@@ -464,6 +465,20 @@ function vaciar(): void {
   abiertas.value = {}
 }
 
+const raiz = ref<HTMLElement | null>(null)
+
+/**
+ * Al volver de WhatsApp el cliente se quedaba abajo, con el pedido vacío y el
+ * botón apagado, como si la pantalla se hubiera trabado. Se sube al principio
+ * para empezar otro pedido, y se vuelve a leer el catálogo: lo que se acaba de
+ * pedir pudo dejar platillos agotados. Quien desplaza es `.app-screen`.
+ */
+function nuevoPedido(): void {
+  diaActivo.value = dias[0]!.clave
+  raiz.value?.closest('.app-screen')?.scrollTo({ top: 0 })
+  void cargar()
+}
+
 // Las filas de la pestaña anterior no deben quedar a media pista al volver.
 const pista = ref<HTMLElement | null>(null)
 
@@ -474,7 +489,7 @@ function elegir(clave: SubgrupoAlimento): void {
 </script>
 
 <template>
-  <div class="alimentos">
+  <div ref="raiz" class="alimentos">
     <!-- El título va en la barra naranja; el subtítulo se queda en la pantalla. -->
     <Teleport defer to="#topbar-titulo">
       <h1 class="titulo">Alimentos Preparados</h1>

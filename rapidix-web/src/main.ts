@@ -6,6 +6,10 @@ import { router } from './router'
 import { registrarSesionExpirada } from './api/http'
 import { useAuthStore } from './stores/auth'
 import { useUiStore } from './stores/ui'
+import { instalarSinZoomDobleToque } from './utils/sinZoomDobleToque'
+
+// En todas las pantallas, también las que se agreguen: es de la app, no de cada vista.
+instalarSinZoomDobleToque()
 
 const app = createApp(App)
 const pinia = createPinia()

@@ -35,6 +35,7 @@ html {
  * elementos y no solo en `html` porque quien hace scroll es `.app-screen`, y
  * dentro de una caja con scroll propio Safari no siempre lo hereda. Lo que
  * necesita otro valor (la firma de Rutas, el mapa) lo declara más específico.
+ * Safari no siempre la respeta: el respaldo es `utils/sinZoomDobleToque.ts`.
  */
 * {
   touch-action: manipulation;
