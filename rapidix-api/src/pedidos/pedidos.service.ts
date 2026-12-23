@@ -28,7 +28,7 @@ import { CashbackService } from '../cashback/cashback.service';
 import { importeDeLinea, precioUnitario } from '../catalogo/precios';
 import { CarritoService } from './carrito.service';
 import { InventarioService } from '../inventario/inventario.service';
-import { controlaInventario } from '../catalogo/alimentos';
+import { controlaInventario, esCategoriaAlimentos } from '../catalogo/alimentos';
 import { TiendasService } from '../tiendas/tiendas.service';
 import { CrearPedidoDto, DireccionEntregaDto } from './dto/carrito.dto';
 import { ActorDeBitacora, registrarEnBitacora } from './bitacora';
@@ -382,6 +382,21 @@ export class PedidosService {
         dto.items,
         mostrador?.tiendaId ?? tiendaDeRecogida?.id,
       );
+      // Los platillos se piden desde su pantalla, con dia y horario: por el
+      // carrito de la Tienda no (un carrito armado antes de ocultarlos aun
+      // puede traerlos). El mostrador del PDV no pasa por aqui.
+      if (mostrador === undefined && alimentos === undefined) {
+        const platillos = carrito.lineas.filter((l) => esCategoriaAlimentos(l.categoria));
+        if (platillos.length > 0) {
+          throw new BadRequestException({
+            statusCode: 400,
+            code: 'PLATILLO_EN_TIENDA',
+            message:
+              `${platillos.map((l) => l.nombre).join(', ')} se pide desde Alimentos ` +
+              'Preparados: quítalo del carrito.',
+          });
+        }
+      }
       const subtotal = carrito.subtotal;
 
       let descuento = new Decimal(0);
