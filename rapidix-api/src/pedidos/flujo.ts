@@ -125,7 +125,9 @@ export type CodigoBloqueo =
   | 'PAGO_NO_LIBERADO'
   | 'PAGO_NO_CUBIERTO'
   /** Lo surte y lo entrega una tienda desde su PDV, no Operaciones. */
-  | 'PEDIDO_DE_TIENDA';
+  | 'PEDIDO_DE_TIENDA'
+  /** Lo surte y lo entrega un asociado desde su panel. */
+  | 'PEDIDO_DE_ASOCIADO';
 
 export interface Bloqueo {
   codigo: CodigoBloqueo;

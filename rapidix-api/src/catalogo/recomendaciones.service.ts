@@ -3,8 +3,10 @@ import { EstadoPago, RolProducto } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { ConfiguracionService } from '../configuracion/configuracion.service';
 import { TiendasService } from '../tiendas/tiendas.service';
+import { MotorAsignacionService } from '../asociados/motor-asignacion.service';
 import { CatalogoService, ProductoDto } from './catalogo.service';
 import { esCategoriaAlimentos } from './alimentos';
+import { EN_VENTA } from './filtros';
 
 /** Producto del catalogo con lo que este cliente ha hecho con el. */
 export interface ProductoRecomendadoDto extends ProductoDto {
@@ -85,6 +87,7 @@ export class RecomendacionesService {
     private readonly prisma: PrismaService,
     private readonly configuracion: ConfiguracionService,
     private readonly tiendas: TiendasService,
+    private readonly asignacion: MotorAsignacionService,
   ) {}
 
   /**
@@ -136,7 +139,7 @@ export class RecomendacionesService {
   async catalogoPara(clienteId?: string, tiendaId?: string): Promise<CatalogoRecomendadoDto> {
     const [productos, config, historial, tienda] = await Promise.all([
       this.prisma.producto.findMany({
-        where: { eliminadoEn: null },
+        where: EN_VENTA,
         include: { categoria: { select: { nombre: true, prioridad: true } } },
       }),
       this.configuracion.obtener(),
@@ -144,6 +147,7 @@ export class RecomendacionesService {
       this.tiendas.activa(tiendaId),
     ]);
     const enTienda = tienda ? await this.tiendas.disponibles(tienda.id) : null;
+    const deAsociados = tienda ? null : await this.asignacion.publicables();
 
     // Una familia existe en la Tienda si tiene productos. Las categorias vacias
     // siguen en el catalogo —las campanias de cupones restringen por ellas—
@@ -169,6 +173,7 @@ export class RecomendacionesService {
         dto.aptInventario = hay;
         dto.agotado = hay <= 0;
       }
+      if (deAsociados) CatalogoService.conAsociados(dto, deAsociados.get(producto.id));
       familia.productos.push({
         ...dto,
         ultimoComprado,

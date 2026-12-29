@@ -348,7 +348,13 @@ export class ImportacionService {
     const clave = CategoriasService.limpiar(categoria).toLowerCase();
     let categoriaId = resueltas.get(clave);
     if (!categoriaId) {
-      categoriaId = await this.categorias.resolver(categoria);
+      try {
+        categoriaId = await this.categorias.resolver(categoria);
+      } catch (fallo) {
+        // Una familia del Centro de Asociados: falla su fila, no el archivo.
+        if (!(fallo instanceof BadRequestException)) throw fallo;
+        return { fila: fila.numero, estado: 'error', motivo: fallo.message };
+      }
       resueltas.set(clave, categoriaId);
       if (!yaExistian.has(clave)) nuevas.push(CategoriasService.limpiar(categoria));
     }

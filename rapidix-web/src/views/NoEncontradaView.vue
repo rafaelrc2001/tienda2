@@ -6,6 +6,7 @@
  * del negocio al menú del panel.
  */
 import { useAuthStore } from '@/stores/auth'
+import { inicioDe } from '@/router/guard'
 
 const auth = useAuthStore()
 </script>
@@ -15,8 +16,8 @@ const auth = useAuthStore()
     <div class="ico">🧭</div>
     <p class="t">Esta página no existe</p>
     <p class="s">Puede que el enlace esté mal escrito o que la pantalla se haya movido.</p>
-    <RouterLink :to="auth.esCliente ? '/' : '/admin'" class="btn-primary volver">
-      {{ auth.esCliente ? 'Volver al inicio' : 'Volver al menú' }}
+    <RouterLink :to="inicioDe(auth.esCliente, auth.esAsociado)" class="btn-primary volver">
+      {{ auth.esCliente || auth.esAsociado ? 'Volver al inicio' : 'Volver al menú' }}
     </RouterLink>
   </div>
 </template>

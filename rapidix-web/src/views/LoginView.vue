@@ -27,9 +27,11 @@ import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
 import { apiAuth } from '@/api/auth'
 import { ErrorApi } from '@/api/http'
+import { inicioDe } from '@/router/guard'
+import LoginAsociado from '@/components/LoginAsociado.vue'
 import type { RolPersonal, RolToken, SugerenciaCliente } from '@/api/tipos'
 
-type Paso = 'modo' | 'telefono' | 'codigo' | 'nombre' | 'staff'
+type Paso = 'modo' | 'asociado' | 'telefono' | 'codigo' | 'nombre' | 'staff'
 
 interface Tarjeta {
   rol: RolToken
@@ -38,7 +40,7 @@ interface Tarjeta {
   descripcion: string
 }
 
-/** Las cinco tarjetas del prototipo y la de PDV. */
+/** Las cinco tarjetas del prototipo, la de PDV y la del Centro de Asociados. */
 const TARJETAS: Tarjeta[] = [
   {
     rol: 'CLIENTE',
@@ -65,6 +67,12 @@ const TARJETAS: Tarjeta[] = [
     icono: '🏪',
     titulo: 'PDV',
     descripcion: 'Punto de venta: caja, inventario y corte de la tienda',
+  },
+  {
+    rol: 'ASOCIADO',
+    icono: '🤝',
+    titulo: 'Asociado',
+    descripcion: 'Ofrece productos y servicios y gana por cada operación',
   },
 ]
 
@@ -94,6 +102,10 @@ const password = ref('')
 function elegir(tarjeta: Tarjeta): void {
   if (tarjeta.rol === 'CLIENTE') {
     irA('telefono')
+    return
+  }
+  if (tarjeta.rol === 'ASOCIADO') {
+    irA('asociado')
     return
   }
   tarjetaStaff.value = tarjeta
@@ -143,7 +155,7 @@ async function entrar(): Promise<void> {
     await router.replace(destino)
     return
   }
-  await router.replace(auth.esCliente ? '/' : '/admin')
+  await router.replace(inicioDe(auth.esCliente, auth.esAsociado))
 }
 
 function mostrarFallo(fallo: unknown): void {
@@ -402,6 +414,8 @@ async function entrarComoStaff(): Promise<void> {
         <span class="chev">›</span>
       </button>
     </template>
+
+    <LoginAsociado v-else-if="paso === 'asociado'" @volver="irA('modo')" @listo="entrar" />
 
     <!-- Paso 2 del cliente: teléfono -->
     <form v-else-if="paso === 'telefono'" @submit.prevent="enviarAcceso">

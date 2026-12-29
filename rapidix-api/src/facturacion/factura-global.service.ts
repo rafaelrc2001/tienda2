@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { EstadoFactura, ModoTimbrado, Prisma, TasaIva } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { EN_CATALOGO } from '../catalogo/filtros';
 import { aGuardado, claveUnidad, ConceptoGuardado } from './comprobante';
 import { REGIMENES_FISCALES, USOS_CFDI } from './catalogos-sat';
 import { CatalogoSatService, FormaPagoSat } from './catalogo-sat.service';
@@ -154,7 +155,7 @@ export class FacturaGlobalService {
 
   async datos(): Promise<DatosFacturaGlobalDto> {
     const productos = await this.prisma.producto.findMany({
-      where: { eliminadoEn: null },
+      where: EN_CATALOGO,
       orderBy: { nombre: 'asc' },
       select: { id: true, nombre: true, claveProdServ: true, tasaIva: true },
     });

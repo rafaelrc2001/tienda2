@@ -229,6 +229,16 @@ export class CrearPedidoAlimentosDto {
   @MaxLength(300)
   direccion: string;
 
+  /** Las del pin, si el mapa las supo: hay asociados que cubren por colonia. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  colonia?: string;
+
+  @IsOptional()
+  @Matches(/^\d{5}$/, { message: 'El código postal son cinco dígitos' })
+  cp?: string;
+
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
@@ -284,6 +294,26 @@ export class ValidarCuponDto {
   tiendaId?: string;
 }
 
+/** Donde se entregaria, a medio escribir: solo para saber si alguien surte ahi. */
+export class DestinoCarritoDto {
+  @IsOptional() @IsString() @MaxLength(120) colonia?: string | null;
+  @IsOptional() @IsString() @MaxLength(10) cp?: string | null;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(-90)
+  @Max(90)
+  lat?: number | null;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(-180)
+  @Max(180)
+  lng?: number | null;
+}
+
 /** Cuerpo de POST /carrito/previsualizar: como CrearPedidoDto, sin confirmar. */
 export class PrevisualizarCarritoDto {
   @IsArray()
@@ -329,6 +359,12 @@ export class PrevisualizarCarritoDto {
   @IsOptional()
   @IsUUID('all', { message: 'Elige en qué tienda recoges tu pedido' })
   tiendaId?: string;
+
+  /** A domicilio. Sin el no se revisa la zona de los asociados. */
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => DestinoCarritoDto)
+  destino?: DestinoCarritoDto;
 }
 
 /**

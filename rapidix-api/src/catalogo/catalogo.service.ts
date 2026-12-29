@@ -3,8 +3,10 @@ import { Prisma, Producto, RolProducto, SubgrupoAlimento, TasaIva } from '@prism
 import { PrismaService } from '../prisma/prisma.service';
 import { CatalogoSatService } from '../facturacion/catalogo-sat.service';
 import { TiendasService } from '../tiendas/tiendas.service';
+import { MotorAsignacionService } from '../asociados/motor-asignacion.service';
 import { CamposAlimento, camposAlimento } from './alimentos';
 import { CategoriasService } from './categorias.service';
+import { EN_CATALOGO, EN_VENTA } from './filtros';
 import { escalonesAColumnas, escalonesDe, validarEscalones } from './precios';
 import {
   ActualizarProductoDto,
@@ -75,7 +77,22 @@ export class CatalogoService {
     private readonly categorias: CategoriasService,
     private readonly catalogoSat: CatalogoSatService,
     private readonly tiendas: TiendasService,
+    private readonly asignacion: MotorAsignacionService,
   ) {}
+
+  /**
+   * Lo que bodega no tiene pero un asociado si, se puede pedir a domicilio: el
+   * tope es el mayor de los dos, porque el pedido lo surte uno solo. Agotado con
+   * piezas en piso lo apago alguien a mano y se respeta.
+   */
+  static conAsociados(
+    producto: Pick<ProductoDto, 'agotado' | 'aptInventario'>,
+    piezas: number | undefined,
+  ): void {
+    if (!piezas || (producto.agotado && producto.aptInventario > 0)) return;
+    producto.agotado = false;
+    producto.aptInventario = Math.max(producto.aptInventario, piezas);
+  }
 
   /**
    * Los precios se guardan como Decimal para que las sumas del pedido no
@@ -148,14 +165,23 @@ export class CatalogoService {
     return claves;
   }
 
-  /** Catalogo agrupado por categoria, como lo pinta la Tienda (Word 4.3). */
-  async listarAgrupado(filtros: BuscarProductosDto): Promise<CategoriaConProductos[]> {
-    const where: Prisma.ProductoWhereInput = { eliminadoEn: null };
+  /**
+   * Catalogo agrupado por categoria, como lo pinta la Tienda (Word 4.3). El
+   * panel pide tambien los inactivos.
+   */
+  async listarAgrupado(
+    filtros: BuscarProductosDto,
+    conInactivos = false,
+  ): Promise<CategoriaConProductos[]> {
+    const where: Prisma.ProductoWhereInput = { ...(conInactivos ? EN_CATALOGO : EN_VENTA) };
     if (filtros.q?.trim()) {
       where.nombre = { contains: filtros.q.trim(), mode: 'insensitive' };
     }
     if (filtros.categoria?.trim()) {
-      where.categoria = { nombre: { equals: filtros.categoria.trim(), mode: 'insensitive' } };
+      where.categoria = {
+        ...EN_CATALOGO.categoria,
+        nombre: { equals: filtros.categoria.trim(), mode: 'insensitive' },
+      };
     }
 
     const productos = await this.prisma.producto.findMany({
@@ -163,11 +189,15 @@ export class CatalogoService {
       include: { categoria: { select: { nombre: true } } },
       orderBy: [{ categoria: { nombre: 'asc' } }, { nombre: 'asc' }],
     });
+    // El panel ve la bodega tal cual; quien compra, lo que se puede vender.
+    const deAsociados = conInactivos ? null : await this.asignacion.publicables();
 
     const grupos = new Map<string, ProductoDto[]>();
     for (const producto of productos) {
       const lista = grupos.get(producto.categoria.nombre) ?? [];
-      lista.push(CatalogoService.aDto(producto));
+      const dto = CatalogoService.aDto(producto);
+      if (deAsociados) CatalogoService.conAsociados(dto, deAsociados.get(producto.id));
+      lista.push(dto);
       grupos.set(producto.categoria.nombre, lista);
     }
 
@@ -186,7 +216,7 @@ export class CatalogoService {
   /** Un producto eliminado responde como si no existiera: no se edita ni se vuelve a borrar. */
   async obtener(id: string): Promise<ProductoDto> {
     const producto = await this.prisma.producto.findFirst({
-      where: { id, eliminadoEn: null },
+      where: { id, ...EN_CATALOGO },
       include: { categoria: { select: { nombre: true } } },
     });
     if (!producto) throw new NotFoundException('Producto no encontrado');
@@ -302,12 +332,14 @@ export class CatalogoService {
    */
   async eliminar(id: string): Promise<void> {
     await this.obtener(id);
-    const [enPedidos, enAlimentos] = await Promise.all([
+    const [enPedidos, enAlimentos, reglas] = await Promise.all([
       this.prisma.pedidoItem.count({ where: { productoId: id } }),
       // Un platillo pedido en Alimentos tambien es historia.
       this.prisma.pedidoAlimentosItem.count({ where: { productoId: id } }),
+      // Y las condiciones que tuvo para los asociados: no se borran.
+      this.prisma.reglaComision.count({ where: { productoId: id } }),
     ]);
-    if (enPedidos + enAlimentos > 0) {
+    if (enPedidos + enAlimentos + reglas > 0) {
       await this.prisma.producto.update({ where: { id }, data: { eliminadoEn: new Date() } });
       return;
     }
@@ -331,7 +363,7 @@ export class CatalogoService {
     tiendaId?: string,
   ): Promise<{ registrado: true }> {
     const producto = await this.prisma.producto.findFirst({
-      where: { id: productoId, eliminadoEn: null },
+      where: { id: productoId, ...EN_VENTA },
     });
     if (!producto) throw new NotFoundException('Producto no encontrado');
     const tienda = await this.tiendas.activa(tiendaId);
@@ -342,7 +374,10 @@ export class CatalogoService {
     } else {
       const config = await this.prisma.configuracionNegocio.findUnique({ where: { id: 1 } });
       agotado =
-        producto.agotado || (config?.controlInventario === true && producto.aptInventario <= 0);
+        (producto.agotado || (config?.controlInventario === true && producto.aptInventario <= 0)) &&
+        !(
+          producto.aptInventario <= 0 && (await this.asignacion.publicables([productoId])).size > 0
+        );
     }
     if (!agotado) {
       throw new BadRequestException('Este producto está disponible: agrégalo al carrito.');

@@ -73,6 +73,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   const autenticado = computed(() => token.value !== null && usuario.value !== null)
   const esCliente = computed(() => usuario.value?.rol === 'CLIENTE')
+  const esAsociado = computed(() => usuario.value?.rol === 'ASOCIADO')
   const secciones = computed<Seccion[]>(() => menu.value.map((i) => i.seccion))
 
   /**
@@ -229,6 +230,12 @@ export const useAuthStore = defineStore('auth', () => {
     await establecerSesion(respuesta.accessToken)
   }
 
+  /** Entra al Centro de Asociados; un número nuevo abre su registro. */
+  async function entrarComoAsociado(telefono: string, codigo: string): Promise<void> {
+    const respuesta = await apiAuth.verificarCodigoAsociado(telefono, codigo)
+    await establecerSesion(respuesta.accessToken)
+  }
+
   /** `rol` es la tarjeta del login por la que se entró. */
   async function loginStaff(
     nombreUsuario: string,
@@ -252,6 +259,7 @@ export const useAuthStore = defineStore('auth', () => {
     listo,
     autenticado,
     esCliente,
+    esAsociado,
     secciones,
     puedeVer,
     arrancar,
@@ -260,6 +268,7 @@ export const useAuthStore = defineStore('auth', () => {
     verificarCodigo,
     entrarPorNombre,
     entrarDirecto,
+    entrarComoAsociado,
     loginStaff,
     recordarFuente,
   }

@@ -23,6 +23,45 @@ const comoRuta: SesionGuard = { autenticado: true, esCliente: false, secciones: 
 const comoFinanzas: SesionGuard = { autenticado: true, esCliente: false, secciones: MENU_FINANZAS }
 const comoCliente: SesionGuard = { autenticado: true, esCliente: true, secciones: MENU_CLIENTE }
 
+const comoAsociado: SesionGuard = {
+  autenticado: true,
+  esCliente: false,
+  esAsociado: true,
+  secciones: [],
+}
+
+describe('Centro de Asociados', () => {
+  const centro = { fullPath: '/asociado', nombre: 'asociado', soloAsociado: true }
+
+  it('el asociado entra a lo suyo y el login lo manda ahí', () => {
+    expect(inicioDe(false, true)).toBe('/asociado')
+    expect(decidir(centro, comoAsociado)).toEqual({ tipo: 'permitir' })
+    expect(decidir({ fullPath: '/login', nombre: 'login', publica: true }, comoAsociado)).toEqual({
+      tipo: 'redirigir',
+      a: '/asociado',
+    })
+  })
+
+  it('no sale a la app del cliente ni al panel, pero sí a lo legal', () => {
+    for (const destino of [
+      { fullPath: '/', publica: true, soloCliente: true },
+      { fullPath: '/admin' },
+      { fullPath: '/admin/asociados', seccion: 'asociados' as const },
+    ]) {
+      expect(decidir(destino, comoAsociado)).toEqual({ tipo: 'redirigir', a: '/asociado' })
+    }
+    expect(decidir({ fullPath: '/legal/terminos', publica: true }, comoAsociado)).toEqual({
+      tipo: 'permitir',
+    })
+  })
+
+  it('nadie más entra a él', () => {
+    expect(decidir(centro, comoAdmin)).toEqual({ tipo: 'redirigir', a: '/admin' })
+    expect(decidir(centro, comoCliente)).toEqual({ tipo: 'redirigir', a: '/' })
+    expect(decidir(centro, sinSesion)).toMatchObject({ a: '/login' })
+  })
+})
+
 describe('inicioDe', () => {
   it('manda al cliente a la app y al personal al panel', () => {
     expect(inicioDe(true)).toBe('/')
@@ -129,9 +168,9 @@ describe('decidir', () => {
     })
 
     it('deja al cliente entrar solo a Mis Pedidos', () => {
-      expect(
-        decidir({ fullPath: '/perfil/pedidos', seccion: 'mis-pedidos' }, comoCliente),
-      ).toEqual({ tipo: 'permitir' })
+      expect(decidir({ fullPath: '/perfil/pedidos', seccion: 'mis-pedidos' }, comoCliente)).toEqual(
+        { tipo: 'permitir' },
+      )
 
       expect(
         decidir({ fullPath: '/admin/productos', seccion: 'productos' }, comoCliente).tipo,

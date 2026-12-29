@@ -18,6 +18,8 @@ declare module 'vue-router' {
     seccion?: Seccion
     /** Rutas de la app de cliente: no las ve el personal del negocio. */
     soloCliente?: boolean
+    /** El Centro de Asociados, para la sesión de un asociado. */
+    soloAsociado?: boolean
     /** Título de la barra superior. */
     titulo?: string
     /**
@@ -414,6 +416,18 @@ const routes: RouteRecordRaw[] = [
     meta: { seccion: 'pdv', titulo: 'Punto de Venta', sinNav: true },
   },
   {
+    path: '/admin/asociados',
+    name: 'admin-asociados',
+    component: () => import('@/views/admin/AdminAsociadosView.vue'),
+    meta: { seccion: 'asociados', titulo: 'Centro de Asociados' },
+  },
+  {
+    path: '/asociado',
+    name: 'asociado',
+    component: () => import('@/views/AsociadoView.vue'),
+    meta: { soloAsociado: true, titulo: 'Centro de Asociados', sinNav: true },
+  },
+  {
     // Se abren desde la casilla de términos del carrito, en otra pestaña.
     path: '/legal/:documento(privacidad|terminos)',
     name: 'legal',
@@ -454,10 +468,12 @@ router.beforeEach(async (destino) => {
       publica: destino.meta.publica,
       seccion: destino.meta.seccion,
       soloCliente: destino.meta.soloCliente,
+      soloAsociado: destino.meta.soloAsociado,
     },
     {
       autenticado: auth.autenticado,
       esCliente: auth.esCliente,
+      esAsociado: auth.esAsociado,
       secciones: auth.secciones,
     },
   )

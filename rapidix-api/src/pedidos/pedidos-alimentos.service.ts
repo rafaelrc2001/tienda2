@@ -11,6 +11,7 @@ import {
   faltantesDeAlimentos,
   mensajeSinExistencia,
 } from '../catalogo/alimentos';
+import { MotorAsignacionService } from '../asociados/motor-asignacion.service';
 import { CarritoService } from './carrito.service';
 import { PedidosService } from './pedidos.service';
 import {
@@ -177,18 +178,28 @@ export function instruccionesDelDia(
 /**
  * La direccion que se congela en cada pedido, con las mismas llaves que la del
  * checkout para que Operaciones, Rutas y Finanzas la lean igual. La pantalla de
- * Alimentos da un punto del mapa y su nombre en una sola linea: va en `calle`.
+ * Alimentos da un punto del mapa y su nombre en una sola linea: va en `calle`,
+ * sin la colonia cuando viene aparte, para que no se lea dos veces.
  */
 export function direccionDeAlimentos(
-  dto: Pick<CrearPedidoAlimentosDto, 'direccion' | 'lat' | 'lng' | 'referencia' | 'recibe'>,
+  dto: Pick<
+    CrearPedidoAlimentosDto,
+    'direccion' | 'colonia' | 'cp' | 'lat' | 'lng' | 'referencia' | 'recibe'
+  >,
   cliente: { nombre: string | null; telefono: string },
 ): Prisma.InputJsonObject {
+  const linea = dto.direccion.trim();
+  const colonia = textoOpcional(dto.colonia);
+  const sinColonia = linea
+    .split(', ')
+    .filter((parte) => parte !== colonia)
+    .join(', ');
   return {
     quienRecibe: textoOpcional(dto.recibe) ?? textoOpcional(cliente.nombre),
     telefono: cliente.telefono,
-    calle: dto.direccion.trim(),
-    colonia: null,
-    cp: null,
+    calle: sinColonia || linea,
+    colonia,
+    cp: dto.cp ?? null,
     ciudad: null,
     estado: null,
     referencias: textoOpcional(dto.referencia),
@@ -216,15 +227,20 @@ export class PedidosAlimentosService {
     private readonly prisma: PrismaService,
     private readonly carrito: CarritoService,
     private readonly pedidos: PedidosService,
+    private readonly asignacion: MotorAsignacionService,
   ) {}
 
   async crear(duenioId: string, dto: CrearPedidoAlimentosDto): Promise<PedidoAlimentosCreadoDto> {
     const motivo = motivoDiasInvalidos(dto.modo, dto.dias);
     if (motivo) throw new BadRequestException(motivo);
 
-    // Antes de abrir la transaccion: lo agotado o borrado revienta aqui con su
-    // mensaje, y se comprueba que todo sea de la categoria.
-    const resueltos = await Promise.all(dto.dias.map((d) => this.carrito.resolver(d.items)));
+    // Antes de abrir la transaccion: lo borrado revienta aqui con su mensaje, y
+    // se comprueba que todo sea de la categoria.
+    // Lo agotado no revienta aqui: abajo se ve si lo puede surtir un asociado, y
+    // lo que el panel deshabilito a mano lo rechaza `PedidosService.crear`.
+    const resueltos = await Promise.all(
+      dto.dias.map((d) => this.carrito.resolver(d.items, null, true)),
+    );
 
     // La ruta es solo para platillos: un producto de la Tienda no se pide por aqui.
     const ajenos = resueltos
@@ -249,11 +265,24 @@ export class PedidosAlimentosService {
       lineas,
       new Map(existencias.map((p) => [p.id, p.aptInventario])),
     );
-    if (faltantes.length > 0) {
+    // Primero la bodega; lo que no le alcance lo puede surtir un asociado, dia
+    // por dia (`PedidosService.crear` decide cada uno y revisa la zona).
+    const asignables = await this.asignacion.asignables(faltantes.map((f) => f.productoId));
+    const conAsociados = faltantes.length > 0;
+    if (faltantes.some((f) => !asignables.has(f.productoId))) {
       throw new ConflictException({
         statusCode: 409,
         code: 'SIN_EXISTENCIA_ALIMENTOS',
         message: mensajeSinExistencia(faltantes),
+      });
+    }
+
+    // Un asociado cubre una zona: sin el punto no se sabe si le toca.
+    if (conAsociados && (dto.lat == null || dto.lng == null)) {
+      throw new ConflictException({
+        statusCode: 409,
+        code: 'UBICACION_REQUERIDA',
+        message: 'Marca en el mapa dónde entregamos para saber quién puede llevar tu pedido.',
       });
     }
 
@@ -262,6 +291,8 @@ export class PedidosAlimentosService {
 
     return this.prisma.$transaction(
       async (tx) => {
+        // Antes de tocar otra fila: ver `MotorAsignacionService.bloquear`.
+        if (conAsociados) await this.asignacion.bloquear(tx);
         const grupo = await tx.pedidoAlimentos.create({
           data: {
             duenioId,

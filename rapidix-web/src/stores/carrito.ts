@@ -563,6 +563,16 @@ export const useCarritoStore = defineStore('carrito', () => {
         usarBilletera: usarBilletera.value > 0 ? usarBilletera.value : undefined,
         metodoEntrega: metodoEntrega.value,
         tiendaId: tiendaDelPedido(),
+        // Lo que no tiene bodega lo surte un asociado, si alguno llega ahí.
+        destino:
+          metodoEntrega.value === 'DOMICILIO' && direccion.value
+            ? {
+                colonia: direccion.value.colonia,
+                cp: direccion.value.cp,
+                lat: direccion.value.lat,
+                lng: direccion.value.lng,
+              }
+            : undefined,
       })
       if (miPeticion !== ultimaPeticion) return
 

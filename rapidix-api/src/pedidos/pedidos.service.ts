@@ -30,6 +30,8 @@ import { CarritoService } from './carrito.service';
 import { InventarioService } from '../inventario/inventario.service';
 import { controlaInventario, esCategoriaAlimentos } from '../catalogo/alimentos';
 import { TiendasService } from '../tiendas/tiendas.service';
+import { EN_VENTA } from '../catalogo/filtros';
+import { destinoDe, MotorAsignacionService } from '../asociados/motor-asignacion.service';
 import { CrearPedidoDto, DireccionEntregaDto } from './dto/carrito.dto';
 import { ActorDeBitacora, registrarEnBitacora } from './bitacora';
 import { pagadoDelPedido, saldoDelPedido } from './cxc';
@@ -78,6 +80,7 @@ const INCLUIR_PEDIDO = {
 const CANAL_APP = 'App';
 const CANAL_RUTA = 'Ruta';
 const CANAL_ALIMENTOS = 'Alimentos';
+const CANAL_ASOCIADO = 'Asociado';
 
 export interface PedidoDto {
   id: string;
@@ -172,7 +175,8 @@ export interface PedidoDto {
   /**
    * Por donde entro la venta, ya con su nombre en pantalla: el de la tienda
    * que lo capturo en su mostrador o donde se recoge; "Ruta" si nacio de un
-   * faltante del camion; "App" en los demas, que surte bodega.
+   * faltante del camion; "Asociado" si lo surte uno; "App" en los demas, que
+   * surte bodega.
    */
   canal: string;
   /**
@@ -181,6 +185,8 @@ export interface PedidoDto {
    * Operaciones no lo mueve: lo mueve esa tienda desde su PDV.
    */
   deTienda: { id: string; nombre: string } | null;
+  /** Lo surte y entrega un asociado: se sigue desde el Centro de Asociados. */
+  surteAsociado: boolean;
   /** Snapshot de la direccion del pedido; `null` si se recoge en tienda. */
   direccion: Record<string, unknown> | null;
   /**
@@ -298,6 +304,7 @@ export class PedidosService {
     private readonly cashback: CashbackService,
     private readonly inventario: InventarioService,
     private readonly tiendas: TiendasService,
+    private readonly asignacion: MotorAsignacionService,
   ) {}
 
   /**
@@ -330,6 +337,10 @@ export class PedidosService {
    * cliente (409 `TIENDA_REQUERIDA`, `TIENDA_NO_DISPONIBLE`). Tampoco aparta
    * en bodega: lo surte esa tienda de su inventario, asi que solo se confirma
    * lo que tiene (409 `SIN_EXISTENCIA_EN_TIENDA`).
+   *
+   * A domicilio surte primero la bodega. Si no le alcanza y el producto se
+   * puede asignar, el pedido entero se ofrece a los asociados de la zona y no
+   * aparta en bodega (409 `SIN_ASOCIADO_EN_ZONA` si nadie puede).
    *
    * Con `enCurso` corre dentro de esa transaccion en vez de abrir la suya: la
    * correccion de un pedido del PDV cancela el equivocado y crea el bueno en
@@ -377,10 +388,29 @@ export class PedidosService {
     const porcentajeCashback = await this.cashback.porcentajePara(duenioId);
 
     const confirmar = async (tx: Prisma.TransactionClient): Promise<PedidoDto> => {
+      const surtido =
+        mostrador === undefined && metodoEntrega === MetodoEntrega.DOMICILIO
+          ? await this.asignacion.decidir(
+              dto.items,
+              destinoDe(alimentos ? { ...alimentos.direccion } : { ...dto.direccion }),
+              controlaInventario(config.controlInventario, alimentos !== undefined),
+              tx,
+            )
+          : ({ por: 'BODEGA' } as const);
+      if (surtido.por === 'NADIE') {
+        throw new ConflictException({
+          statusCode: 409,
+          code: surtido.codigo,
+          message: surtido.mensaje,
+        });
+      }
+      const surteAsociado = surtido.por === 'ASOCIADOS';
+
       // Saliendo de una tienda, lo agotado lo dice su interruptor y no el de bodega.
       const carrito = await this.carrito.resolver(
         dto.items,
         mostrador?.tiendaId ?? tiendaDeRecogida?.id,
+        surteAsociado,
       );
       // Los platillos se piden desde su pantalla, con dia y horario: por el
       // carrito de la Tienda no (un carrito armado antes de ocultarlos aun
@@ -562,6 +592,7 @@ export class PedidosService {
           vendidoSinInventario: mostrador?.sinInventario === true,
           turnoId: mostrador?.turnoId ?? null,
           tiendaId: tiendaDeRecogida?.id ?? null,
+          surteAsociado,
           direccion:
             alimentos?.direccion ?? PedidosService.copiaDireccion(metodoEntrega, dto.direccion),
           ...(alimentos && {
@@ -643,7 +674,8 @@ export class PedidosService {
       // impide que el saldo quede en negativo (ver `controlaInventario`).
       if (
         controlaInventario(config.controlInventario, alimentos !== undefined) &&
-        !saleDeLaTienda
+        !saleDeLaTienda &&
+        !surteAsociado
       ) {
         await this.inventario.registrarVenta(
           tx,
@@ -726,6 +758,8 @@ export class PedidosService {
       if (estadoPago === EstadoPago.PAGADO) {
         await this.cashback.acreditarPedido(tx, pedido.id);
       }
+
+      if (surteAsociado) await this.asignacion.abrirDePedido(tx, pedido.id);
 
       return this.aDto(
         await tx.pedido.findUniqueOrThrow({
@@ -936,7 +970,7 @@ export class PedidosService {
     if (!pedido) return null;
 
     const productos = await this.prisma.producto.findMany({
-      where: { id: { in: pedido.items.map((i) => i.productoId) }, eliminadoEn: null },
+      where: { id: { in: pedido.items.map((i) => i.productoId) }, ...EN_VENTA },
       select: {
         id: true,
         nombre: true,
@@ -947,6 +981,7 @@ export class PedidosService {
         piso3: true,
         precio3: true,
         agotado: true,
+        aptInventario: true,
       },
     });
     const porId = new Map(productos.map((p) => [p.id, p]));
@@ -957,8 +992,11 @@ export class PedidosService {
           pedido.items.map((i) => i.productoId),
         )
       : null;
-    const agotado = (p: { id: string; agotado: boolean }): boolean =>
-      enTienda ? (enTienda.get(p.id) ?? 0) <= 0 : p.agotado;
+    // Sin tienda, la misma regla del carrito: lo que un asociado puede surtir no
+    // esta agotado.
+    const agotados = enTienda ? null : await this.carrito.agotadosDe(productos, null, true);
+    const agotado = (p: { id: string }): boolean =>
+      agotados ? agotados.has(p.id) : (enTienda?.get(p.id) ?? 0) <= 0;
 
     const avisos: string[] = [];
     let subtotal = new Decimal(0);
@@ -1161,7 +1199,14 @@ export class PedidosService {
       canal:
         pedido.turno?.tienda.nombre ??
         pedido.tienda?.nombre ??
-        (pedido.porFaltante ? CANAL_RUTA : pedido.pedidoAlimentosId ? CANAL_ALIMENTOS : CANAL_APP),
+        (pedido.surteAsociado
+          ? CANAL_ASOCIADO
+          : pedido.porFaltante
+            ? CANAL_RUTA
+            : pedido.pedidoAlimentosId
+              ? CANAL_ALIMENTOS
+              : CANAL_APP),
+      surteAsociado: pedido.surteAsociado,
       deTienda:
         pedido.turno?.tienda ??
         (pedido.tienda ? { id: pedido.tienda.id, nombre: pedido.tienda.nombre } : null),

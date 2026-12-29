@@ -13,6 +13,7 @@ import {
   VerificarCodigoDto,
 } from './dto/cliente-login.dto';
 import { EntrarDirectoDto } from './dto/demo-login.dto';
+import { PermiteAsociado } from './permite-asociado.decorator';
 import { Public } from './public.decorator';
 import { UsuarioActual } from './usuario-actual.decorator';
 import { UsuarioAutenticado } from './jwt-payload';
@@ -105,6 +106,7 @@ export class AuthController {
 
   /** Devuelve quien eres segun el token. Sirve para probar el guard. */
   @Get('yo')
+  @PermiteAsociado()
   yo(@UsuarioActual() usuario: UsuarioAutenticado): UsuarioAutenticado {
     return usuario;
   }

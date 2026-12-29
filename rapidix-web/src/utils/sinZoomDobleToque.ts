@@ -15,6 +15,23 @@
 /** Dos toques más juntos que esto son un doble toque para Safari. */
 export const VENTANA_DOBLE_TOQUE_MS = 350
 
+/** Un dedo que se movió más que esto estaba deslizando, no tocando. */
+export const TOLERANCIA_TOQUE_PX = 10
+
+/** Dos toques más separados que esto son a dos cosas distintas: Safari no amplía. */
+export const CERCANIA_DOBLE_TOQUE_PX = 40
+
+interface Punto {
+  x: number
+  y: number
+}
+
+interface Toque extends Punto {
+  tiempo: number
+}
+
+const separados = (a: Punto, b: Punto): number => Math.hypot(a.x - b.x, a.y - b.y)
+
 /**
  * Donde el doble toque sí hace falta o el clic sintético estorbaría: escribir
  * (doble toque selecciona una palabra), el mapa (su doble toque acerca el
@@ -27,44 +44,77 @@ const RESPETAR =
 
 /** ¿Este toque es el segundo de un doble toque que hay que cancelar? */
 export function esDobleToqueACancelar(
-  anterior: number | null,
-  ahora: number,
+  anterior: Toque | null,
+  actual: Toque,
   dedos: number,
   respetar: boolean,
 ): boolean {
   if (respetar || dedos !== 1 || anterior === null) return false
-  return ahora - anterior < VENTANA_DOBLE_TOQUE_MS
+  return (
+    actual.tiempo - anterior.tiempo < VENTANA_DOBLE_TOQUE_MS &&
+    separados(anterior, actual) < CERCANIA_DOBLE_TOQUE_PX
+  )
 }
 
 export function instalarSinZoomDobleToque(documento: Document = document): void {
-  let anterior: number | null = null
+  let anterior: Toque | null = null
+  /** Dónde se apoyó el dedo; null si no hay un toque de un solo dedo en curso. */
+  let inicio: Punto | null = null
+
+  documento.addEventListener(
+    'touchstart',
+    (evento) => {
+      const toque = evento.touches[0]
+      inicio = evento.touches.length === 1 && toque ? { x: toque.clientX, y: toque.clientY } : null
+    },
+    { passive: true },
+  )
+  documento.addEventListener('touchcancel', () => {
+    inicio = null
+    anterior = null
+  })
 
   documento.addEventListener(
     'touchend',
     (evento) => {
-      const ahora = evento.timeStamp
       const toque = evento.changedTouches[0]
+      const desde = inicio
+      inicio = null
+      const actual = toque && {
+        tiempo: evento.timeStamp,
+        x: toque.clientX,
+        y: toque.clientY,
+      }
+      // Deslizar no es tocar: ni se le da clic a donde empezó el dedo, ni cuenta
+      // como el primero de un doble toque.
+      if (!actual || !desde || separados(desde, actual) > TOLERANCIA_TOQUE_PX) {
+        anterior = null
+        return
+      }
       const destino = evento.target instanceof Element ? evento.target : null
       const respetar = !destino || destino.closest(RESPETAR) !== null
       // Un dedo que se levanta mientras otro sigue apoyado es un pellizco.
       const dedos = evento.touches.length + evento.changedTouches.length
 
-      if (esDobleToqueACancelar(anterior, ahora, dedos, respetar) && toque && destino) {
+      if (destino && esDobleToqueACancelar(anterior, actual, dedos, respetar)) {
         evento.preventDefault()
-        // Sin el clic que se canceló, el segundo «+» no sumaría.
-        destino.dispatchEvent(
-          new MouseEvent('click', {
-            bubbles: true,
-            cancelable: true,
-            clientX: toque.clientX,
-            clientY: toque.clientY,
-          }),
-        )
+        // Sin el clic que se canceló, el segundo «+» no sumaría. A un botón
+        // apagado el navegador no le daría clic; este, hecho a mano, sí le llega.
+        if (!destino.closest(':disabled, [aria-disabled="true"]')) {
+          destino.dispatchEvent(
+            new MouseEvent('click', {
+              bubbles: true,
+              cancelable: true,
+              clientX: actual.x,
+              clientY: actual.y,
+            }),
+          )
+        }
         // Un tercer toque rápido vuelve a contar como primero.
         anterior = null
         return
       }
-      anterior = ahora
+      anterior = actual
     },
     { passive: false },
   )

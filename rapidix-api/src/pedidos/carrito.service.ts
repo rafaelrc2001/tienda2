@@ -17,6 +17,7 @@ import {
   TipoDescuento,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { EN_VENTA } from '../catalogo/filtros';
 import { CashbackService } from '../cashback/cashback.service';
 import { ConfiguracionService } from '../configuracion/configuracion.service';
 import { HorarioSemanal, avisoFueraDeHorario, leerHorario } from '../configuracion/horario';
@@ -29,6 +30,8 @@ import {
   Upsell,
 } from '../catalogo/precios';
 import { TiendasService } from '../tiendas/tiendas.service';
+import { Destino } from '../asociados/cobertura';
+import { destinoDe, MotorAsignacionService } from '../asociados/motor-asignacion.service';
 import { DiaAlimentosDto, LineaCarritoDto, PrevisualizarCarritoDto } from './dto/carrito.dto';
 
 const Decimal = Prisma.Decimal;
@@ -273,6 +276,7 @@ export class CarritoService {
     private readonly configuracion: ConfiguracionService,
     private readonly cashback: CashbackService,
     private readonly tiendas: TiendasService,
+    private readonly asignacion: MotorAsignacionService,
   ) {}
 
   /**
@@ -284,13 +288,20 @@ export class CarritoService {
    *
    * `tiendaId` es la tienda de la que sale el pedido (recoger o mostrador):
    * ahi lo agotado lo dice su interruptor (`agotadosDe`).
+   *
+   * `surteAsociado`: el motor ya decidio que lo surte un asociado, asi que lo
+   * agotado en bodega no estorba.
    */
-  async resolver(items: LineaCarritoDto[], tiendaId?: string | null): Promise<CarritoResuelto> {
+  async resolver(
+    items: LineaCarritoDto[],
+    tiendaId?: string | null,
+    surteAsociado = false,
+  ): Promise<CarritoResuelto> {
     const ids = [...new Set(items.map((i) => i.productoId))];
     // Un producto eliminado cuenta como faltante: sigue en la tabla por el
     // historial, pero ya no se vende.
     const productos = await this.prisma.producto.findMany({
-      where: { id: { in: ids }, eliminadoEn: null },
+      where: { id: { in: ids }, ...EN_VENTA },
       include: { categoria: { select: { nombre: true } } },
     });
 
@@ -299,7 +310,9 @@ export class CarritoService {
       throw new NotFoundException(`Hay ${faltantes.length} producto(s) que ya no existen.`);
     }
 
-    const agotadosIds = await this.agotadosDe(productos, tiendaId);
+    const agotadosIds = surteAsociado
+      ? new Set<string>()
+      : await this.agotadosDe(productos, tiendaId);
     const agotados = productos.filter((p) => agotadosIds.has(p.id));
     if (agotados.length > 0) {
       throw new ConflictException(
@@ -337,12 +350,14 @@ export class CarritoService {
     items: LineaCarritoDto[],
     /** Como en `resolver`. */
     tiendaId?: string | null,
+    /** Lo que un asociado puede llevar a domicilio no esta agotado; al recoger, si. */
+    conAsociados = true,
   ): Promise<CarritoTolerante> {
     const ids = [...new Set(items.map((i) => i.productoId))];
     // Un producto eliminado cuenta como faltante: sigue en la tabla por el
     // historial, pero ya no se vende.
     const productos = await this.prisma.producto.findMany({
-      where: { id: { in: ids }, eliminadoEn: null },
+      where: { id: { in: ids }, ...EN_VENTA },
       include: { categoria: { select: { nombre: true } } },
     });
 
@@ -361,7 +376,7 @@ export class CarritoService {
       cantidades.set(item.productoId, (cantidades.get(item.productoId) ?? 0) + item.cantidad);
     }
 
-    const agotadosIds = await this.agotadosDe(productos, tiendaId);
+    const agotadosIds = await this.agotadosDe(productos, tiendaId, conAsociados);
     const disponibles: LineaResuelta[] = [];
     const agotadas: LineaResuelta[] = [];
     for (const p of productos) {
@@ -389,14 +404,6 @@ export class CarritoService {
   }
 
   /**
-   * Los productos que no se pueden pedir por estar agotados.
-   *
-   * Sin tienda es el `agotado` del producto, el de bodega. Con tienda es su
-   * interruptor de PDV -> Inventario y nada mas: el `agotado` global sigue al
-   * saldo de bodega y no dice nada de su anaquel. Lo que la tienda no tiene
-   * en piezas lo dice aparte `TiendasService.faltantes`.
-   */
-  /**
    * La tienda que manda el carrito al recoger, si sigue activa. Una apagada
    * (o ninguna) es bodega, igual que en el catalogo (`TiendasService.activa`).
    */
@@ -404,11 +411,46 @@ export class CarritoService {
     return (await this.tiendas.activa(tiendaId))?.id ?? null;
   }
 
-  private async agotadosDe(
-    productos: { id: string; agotado: boolean }[],
+  /**
+   * Donde se entregaria. Mientras el cliente no toque la direccion, el checkout
+   * usa la de su perfil. Null si no hay nada: entonces no se revisa la zona.
+   */
+  private async destinoDelCarrito(
+    duenioId: string,
+    dto: PrevisualizarCarritoDto,
+  ): Promise<Destino | null> {
+    const campos = { colonia: true, cp: true, lat: true, lng: true } as const;
+    const donde =
+      dto.destino ??
+      (await this.prisma.cliente.findUnique({ where: { id: duenioId }, select: campos })) ??
+      (await this.prisma.prospecto.findUnique({ where: { id: duenioId }, select: campos }));
+    const destino = destinoDe({ ...donde });
+    return destino.punto || destino.colonia ? destino : null;
+  }
+
+  /**
+   * Los productos que no se pueden pedir por estar agotados.
+   *
+   * Sin tienda es el `agotado` del producto, el de bodega. Con tienda es su
+   * interruptor de PDV -> Inventario y nada mas: el `agotado` global sigue al
+   * saldo de bodega y no dice nada de su anaquel. Lo que la tienda no tiene
+   * en piezas lo dice aparte `TiendasService.faltantes`.
+   */
+  async agotadosDe(
+    productos: { id: string; agotado: boolean; aptInventario: number }[],
     tiendaId?: string | null,
+    /** Lo que bodega no tiene pero un asociado si no cuenta como agotado. */
+    conAsociados = false,
   ): Promise<Set<string>> {
-    if (!tiendaId) return new Set(productos.filter((p) => p.agotado).map((p) => p.id));
+    if (!tiendaId) {
+      const agotados = productos.filter((p) => p.agotado);
+      const sinPiezas = agotados.filter((p) => p.aptInventario <= 0).map((p) => p.id);
+      const publicables =
+        conAsociados && sinPiezas.length > 0
+          ? await this.asignacion.publicables(sinPiezas)
+          : new Map<string, number>();
+      return new Set(agotados.filter((p) => !publicables.has(p.id)).map((p) => p.id));
+    }
     return this.tiendas.deshabilitados(
       tiendaId,
       productos.map((p) => p.id),
@@ -656,7 +698,11 @@ export class CarritoService {
         : null;
     const tiendaDelPedido = tiendaDelMostrador ?? recogida?.tienda?.id ?? null;
 
-    const carrito = await this.resolverTolerante(dto.items, tiendaDelPedido);
+    const carrito = await this.resolverTolerante(
+      dto.items,
+      tiendaDelPedido,
+      metodoEntrega === MetodoEntrega.DOMICILIO,
+    );
     const avisos = [...carrito.avisos];
 
     // A domicilio manda el horario general; al recoger, el de la tienda (abajo).
@@ -686,6 +732,21 @@ export class CarritoService {
         // Una tienda sin horario capturado no avisa nada.
         horarioDelPedido = leerHorario(recogida.tienda.horario);
         quienAtiende = recogida.tienda.nombre;
+      }
+    }
+
+    // A domicilio y sin que bodega alcance, lo surte un asociado de la zona. Aqui
+    // se dice si no hay ninguno, en vez de chocar con el 409 de POST /pedidos.
+    let hayQuienSurta = true;
+    if (!enMostrador && metodoEntrega === MetodoEntrega.DOMICILIO) {
+      const surtido = await this.asignacion.decidir(
+        carrito.disponibles,
+        await this.destinoDelCarrito(clienteId, dto),
+        config.controlInventario,
+      );
+      if (surtido.por === 'NADIE') {
+        avisos.push(surtido.mensaje);
+        hayQuienSurta = false;
       }
     }
 
@@ -757,7 +818,10 @@ export class CarritoService {
     // boton de confirmar se apaga con el motivo a la vista, en vez de dejar
     // que el cliente choque con el 409 de POST /pedidos. El horario no bloquea.
     const puedePedir =
-      carrito.agotadas.length === 0 && carrito.disponibles.length > 0 && recogidaLista;
+      carrito.agotadas.length === 0 &&
+      carrito.disponibles.length > 0 &&
+      recogidaLista &&
+      hayQuienSurta;
 
     return {
       items: [

@@ -24,6 +24,7 @@ import { FacturacionModule } from './facturacion/facturacion.module';
 import { BancosModule } from './bancos/bancos.module';
 import { UsuariosModule } from './usuarios/usuarios.module';
 import { DiagnosticoModule } from './diagnostico/diagnostico.module';
+import { AsociadosModule } from './asociados/asociados.module';
 import { JwtAuthGuard } from './auth/jwt-auth.guard';
 import { RolesGuard } from './auth/roles.guard';
 
@@ -54,6 +55,7 @@ import { RolesGuard } from './auth/roles.guard';
     FacturacionModule,
     BancosModule,
     UsuariosModule,
+    AsociadosModule,
     DiagnosticoModule, // TEMPORAL: depuracion de la barra de compra en Safari
     HealthModule,
   ],

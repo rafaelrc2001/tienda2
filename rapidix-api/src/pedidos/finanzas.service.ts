@@ -6,6 +6,7 @@ import { CashbackService } from '../cashback/cashback.service';
 import { InventarioService } from '../inventario/inventario.service';
 import { ConfiguracionService } from '../configuracion/configuracion.service';
 import { importeDeLinea } from '../catalogo/precios';
+import { MotorAsignacionService } from '../asociados/motor-asignacion.service';
 import { ActorDeBitacora, actorDe, registrarEnBitacora } from './bitacora';
 import { pagadoDelPedido } from './cxc';
 import {
@@ -18,6 +19,7 @@ import {
   NOMBRE_ESTADO_PAGO,
 } from './flujo-pago';
 import { FlujoPedidosService } from './flujo-pedidos.service';
+import { aplicarPago } from './pago';
 import { dondeTienda } from './filtro-tienda';
 import { PedidoDto, PedidosService } from './pedidos.service';
 
@@ -84,6 +86,7 @@ export class FinanzasService {
     private readonly cashback: CashbackService,
     private readonly inventario: InventarioService,
     private readonly configuracion: ConfiguracionService,
+    private readonly asignacion: MotorAsignacionService,
   ) {}
 
   /** La pantalla de Finanzas: lo mas reciente primero, que es lo que se revisa. */
@@ -169,6 +172,7 @@ export class FinanzasService {
           items: {
             select: {
               id: true,
+              productoId: true,
               nombre: true,
               cantidad: true,
               precioUnitario: true,
@@ -225,6 +229,7 @@ export class FinanzasService {
         // El original es el primero: un segundo cambio no lo pisa.
         data: { precioUnitario: nuevo, precioOriginal: item.precioOriginal ?? item.precioUnitario },
       });
+      await this.asignacion.cambiarPrecio(tx, pedidoId, item.productoId, nuevo);
 
       const base = pedido.items
         .filter((i) => i.producto.aplicaCashback)
@@ -249,6 +254,7 @@ export class FinanzasService {
           cashbackGenerado: cashback,
         },
       });
+      await this.asignacion.revisarCredito(tx, pedidoId);
 
       // El saldo se bloquea antes de tocarlo, igual que en el checkout.
       const filas = await tx.$queryRaw<{ saldoCashback: Prisma.Decimal }[]>`
@@ -370,7 +376,8 @@ export class FinanzasService {
         return;
       }
 
-      await this.aplicarPago(tx, pedido, destino, quien, nota);
+      await aplicarPago(tx, this.cashback, pedido, destino, quien, nota);
+      await this.asignacion.revisarCredito(tx, pedido.id);
 
       if (destino === EstadoPago.CANCELADO) {
         await this.deshacer(tx, pedido, quien);
@@ -430,7 +437,7 @@ export class FinanzasService {
         });
       }
 
-      await this.aplicarPago(tx, pedido, EstadoPago.CANCELADO, quien, nota);
+      await aplicarPago(tx, this.cashback, pedido, EstadoPago.CANCELADO, quien, nota);
       await this.deshacer(tx, pedido, quien);
     });
   }
@@ -461,7 +468,7 @@ export class FinanzasService {
         cashbackAcreditadoEn: true,
       },
     });
-    await this.aplicarPago(tx, pedido, EstadoPago.CANCELADO, quien, nota);
+    await aplicarPago(tx, this.cashback, pedido, EstadoPago.CANCELADO, quien, nota);
     await this.deshacer(tx, pedido, quien);
   }
 
@@ -493,54 +500,8 @@ export class FinanzasService {
       return false;
     }
 
-    await this.aplicarPago(tx, pedido, EstadoPago.PAGADO, quien, nota);
+    await aplicarPago(tx, this.cashback, pedido, EstadoPago.PAGADO, quien, nota);
     return true;
-  }
-
-  /**
-   * Escribe el cambio de estatus, con la fila ya bloqueada y la decision ya
-   * tomada: el estatus, su renglon de bitacora y, si queda pagado, el cashback.
-   */
-  private async aplicarPago(
-    tx: Prisma.TransactionClient,
-    pedido: { id: string; estadoPago: EstadoPago },
-    destino: EstadoPago,
-    quien: ActorDeBitacora,
-    nota?: string,
-  ): Promise<void> {
-    // El estado de origen viaja en el `where` como ultima red: si alguien
-    // cambio el pago entre el bloqueo y esto, no se pisa su decision.
-    const { count } = await tx.pedido.updateMany({
-      where: { id: pedido.id, estadoPago: pedido.estadoPago },
-      data: {
-        estadoPago: destino,
-        ...(destino === EstadoPago.PAGADO && { pagoValidadoEn: new Date() }),
-      },
-    });
-    if (count === 0) {
-      throw new ConflictException({
-        statusCode: 409,
-        code: 'PEDIDO_CAMBIO',
-        message: 'El pedido cambió mientras tanto. Actualiza la pantalla.',
-      });
-    }
-
-    await registrarEnBitacora(
-      tx,
-      pedido.id,
-      {
-        eje: EjeBitacora.PAGO,
-        estadoAnterior: pedido.estadoPago,
-        estadoNuevo: destino,
-        nota,
-      },
-      quien,
-    );
-
-    if (destino === EstadoPago.PAGADO) {
-      // Idempotente: un pedido que ya paso por PAGADO no vuelve a acreditar.
-      await this.cashback.acreditarPedido(tx, pedido.id);
-    }
   }
 
   /**
@@ -573,6 +534,8 @@ export class FinanzasService {
       usuarioId: quien.actorId,
       usuarioNombre: quien.actorNombre,
     });
+
+    await this.asignacion.cancelarDePedido(tx, pedido.id, 'El pedido se canceló');
 
     // El saldo se bloquea antes de tocarlo, igual que en el checkout: aqui
     // entra y sale dinero de la misma fila que otro pedido podria estar

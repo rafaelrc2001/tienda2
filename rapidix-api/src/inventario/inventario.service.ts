@@ -7,6 +7,7 @@ import {
   TipoMovimiento,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { EN_CATALOGO } from '../catalogo/filtros';
 import { BuscarMovimientosDto, RegistrarMovimientosDto } from './dto/movimiento.dto';
 import { UsuarioAutenticado } from '../auth/jwt-payload';
 import {
@@ -123,7 +124,7 @@ export class InventarioService {
    */
   async saldos(): Promise<SaldoProductoDto[]> {
     const productos = await this.prisma.producto.findMany({
-      where: { eliminadoEn: null },
+      where: EN_CATALOGO,
       include: { categoria: { select: { nombre: true } } },
       orderBy: [{ categoria: { nombre: 'asc' } }, { nombre: 'asc' }],
     });
@@ -662,7 +663,7 @@ export class InventarioService {
     a: Aplicacion,
   ): Promise<MovimientoConProducto> {
     const producto = await tx.producto.findFirst({
-      where: { id: a.productoId, eliminadoEn: null },
+      where: { id: a.productoId, ...EN_CATALOGO },
       select: { id: true, nombre: true, inventario: true, aptInventario: true },
     });
     if (!producto) throw new NotFoundException('Producto no encontrado');

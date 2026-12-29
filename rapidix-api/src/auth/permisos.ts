@@ -1,5 +1,5 @@
 import { RolUsuario } from '@prisma/client';
-import { ROL_CLIENTE, RolToken } from './jwt-payload';
+import { ROL_ASOCIADO, ROL_CLIENTE, RolToken } from './jwt-payload';
 
 /**
  * Secciones del panel de Administracion.
@@ -16,6 +16,7 @@ export const SECCIONES = [
   'mis-cupones',
   'clientes',
   'pdv',
+  'asociados',
 ] as const;
 
 export type Seccion = (typeof SECCIONES)[number];
@@ -38,8 +39,11 @@ export const PERMISOS_POR_ROL: Readonly<Record<RolToken, readonly Seccion[]>> = 
     'mis-pedidos',
     'clientes',
     'pdv',
+    'asociados',
   ],
   [ROL_CLIENTE]: ['mis-pedidos'],
+  // Tiene su propio panel (`/asociado`), no secciones de este.
+  [ROL_ASOCIADO]: [],
   [RolUsuario.RUTA]: ['rutas'],
   [RolUsuario.OPERACIONES]: ['operaciones'],
   [RolUsuario.FINANZAS]: ['finanzas', 'clientes'],
