@@ -23,7 +23,7 @@ import {
   SolicitarCodigoDto,
   VerificarCodigoDto,
 } from './dto/cliente-login.dto';
-import { JwtPayload, ROL_CLIENTE, RolToken } from './jwt-payload';
+import { JwtPayload, ROL_ASOCIADO, ROL_CLIENTE, RolToken } from './jwt-payload';
 
 export interface TokenResponse {
   accessToken: string;
@@ -94,7 +94,7 @@ export function demoLoginActivo(): boolean {
 const TELEFONO_DEMO = '0000000000';
 
 /** Con que nombre se da de alta cada identidad de prueba. */
-const NOMBRE_DEMO: Readonly<Record<RolToken, string>> = {
+const NOMBRE_DEMO: Readonly<Record<Exclude<RolToken, typeof ROL_ASOCIADO>, string>> = {
   [ROL_CLIENTE]: 'Cliente de prueba',
   [RolUsuario.ADMINISTRADOR]: 'Administrador de prueba',
   [RolUsuario.RUTA]: 'Ruta de prueba',
@@ -197,7 +197,7 @@ export class AuthService {
    * De la puerta para dentro no cambia nada: el token es el de siempre y los
    * permisos siguen saliendo de la matriz del Word 2.4.
    */
-  async entrarDirecto(rol: RolToken): Promise<TokenResponse> {
+  async entrarDirecto(rol: Exclude<RolToken, typeof ROL_ASOCIADO>): Promise<TokenResponse> {
     if (!demoLoginActivo()) {
       throw new ForbiddenException('El acceso directo está desactivado.');
     }
@@ -322,6 +322,19 @@ export class AuthService {
     }
 
     return registro;
+  }
+
+  /**
+   * Comprueba el codigo y lo gasta. Para quien no tiene pasos intermedios
+   * despues del OTP (el asociado). Con `AUTH_OTP_BYPASS` no comprueba nada.
+   */
+  async consumirCodigo(telefono: string, codigo: string): Promise<void> {
+    if (otpSinEnvio()) return;
+    const registro = await this.comprobarOtp(telefono, codigo);
+    await this.prisma.codigoOtp.update({
+      where: { id: registro.id },
+      data: { consumidoEn: new Date() },
+    });
   }
 
   /**

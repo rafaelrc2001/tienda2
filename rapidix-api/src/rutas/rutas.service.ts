@@ -251,6 +251,8 @@ const DISPONIBLES: Prisma.PedidoWhereInput = {
   estado: EstadoPedido.LISTO_PARA_ENTREGA,
   metodoEntrega: MetodoEntrega.DOMICILIO,
   repartidorId: null,
+  // El de un asociado lo entrega el mismo.
+  surteAsociado: false,
   estadoPago: { not: EstadoPago.CANCELADO },
 };
 

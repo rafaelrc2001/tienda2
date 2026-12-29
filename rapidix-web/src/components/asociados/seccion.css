@@ -1,0 +1,32 @@
+/* Lo común de las secciones del registro del asociado. */
+section {
+  margin-bottom: 20px;
+}
+
+section:last-child {
+  margin-bottom: 0;
+}
+
+.titulo {
+  font-family: var(--font-heading);
+  font-weight: 800;
+  font-size: 14px;
+  color: var(--ink);
+  margin: 0 0 6px;
+}
+
+.nota {
+  font-size: 11.5px;
+  color: var(--muted);
+  margin: 0 0 10px;
+}
+
+fieldset {
+  min-width: 0;
+  margin: 0;
+}
+
+.ancho {
+  width: 100%;
+  margin-top: 10px;
+}

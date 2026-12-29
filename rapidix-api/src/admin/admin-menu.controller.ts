@@ -1,4 +1,5 @@
 import { Controller, Get } from '@nestjs/common';
+import { PermiteAsociado } from '../auth/permite-asociado.decorator';
 import { UsuarioActual } from '../auth/usuario-actual.decorator';
 import { UsuarioAutenticado } from '../auth/jwt-payload';
 import { PERMISOS_POR_ROL, Seccion } from '../auth/permisos';
@@ -39,6 +40,11 @@ const CATALOGO: Readonly<Record<Seccion, Omit<ItemMenu, 'seccion'>>> = {
     titulo: 'PDV',
     descripcion: 'Punto de venta, inventario de tienda y corte de caja',
   },
+  asociados: {
+    icono: '🤝',
+    titulo: 'Centro de Asociados',
+    descripcion: 'Categorías, productos y ganancias de los asociados',
+  },
 };
 
 @ApiTags('Administración')
@@ -50,6 +56,7 @@ export class AdminMenuController {
    * lo pregunta, y asi no puede quedar desalineado con lo que la API permite.
    */
   @Get('menu')
+  @PermiteAsociado()
   menu(@UsuarioActual() usuario: UsuarioAutenticado): ItemMenu[] {
     return PERMISOS_POR_ROL[usuario.rol].map((seccion) => ({
       seccion,

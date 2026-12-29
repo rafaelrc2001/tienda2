@@ -13,7 +13,7 @@
 export type RolPersonal = 'ADMINISTRADOR' | 'RUTA' | 'OPERACIONES' | 'FINANZAS' | 'PDV'
 
 /** Los modos de acceso del Word 2.4, más el cajero de tienda (PDV). */
-export type RolToken = RolPersonal | 'CLIENTE'
+export type RolToken = RolPersonal | 'CLIENTE' | 'ASOCIADO'
 
 /** Las diez secciones de `PERMISOS_POR_ROL`. */
 export type Seccion =
@@ -27,6 +27,7 @@ export type Seccion =
   | 'mis-cupones'
   | 'clientes'
   | 'pdv'
+  | 'asociados'
 
 /** Lo que devuelve `GET /auth/yo`: el payload del token. */
 export interface UsuarioAutenticado {
@@ -258,6 +259,79 @@ export interface Escalon {
 export interface CategoriaConProductos {
   categoria: string
   productos: Producto[]
+}
+
+// ------------------------------------------------------------------
+// Centro de Asociados (specs/05-centro-de-asociados.md)
+// ------------------------------------------------------------------
+
+export type TipoGanancia = 'PORCENTAJE' | 'MONTO'
+export type BaseCalculo =
+  | 'IMPORTE_OPERACION'
+  | 'PRECIO_VENTA'
+  | 'COSTO_BASE'
+  | 'IMPORTE_DEPOSITADO'
+export type UnidadCalculo =
+  | 'OPERACION'
+  | 'UNIDAD_ENTREGADA'
+  | 'PEDIDO'
+  | 'ENTREGA_COMPLETADA'
+  | 'TRAMITE'
+
+export interface CategoriaPlataforma {
+  clave: string
+  nombre: string
+  orden: number
+  /** Sus productos se dan de alta en Productos, no en el Centro de Asociados. */
+  enTienda: boolean
+  requiereInventario: boolean
+  permiteAsignacion: boolean
+  requiereFondeo: boolean
+  modeloPorDefecto: string | null
+  activa: boolean
+  totalProductos: number
+}
+
+export interface ModeloFinanciero {
+  clave: string
+  nombre: string
+  descripcion: string
+}
+
+/** Cuánto gana el asociado y cuánto le cobra la plataforma por un producto. */
+export interface GananciaAsociado {
+  tipo: TipoGanancia
+  valor: number
+  /** Solo con PORCENTAJE. */
+  base: BaseCalculo | null
+  unidad: UnidadCalculo
+  modelo: string
+  comisionPlataforma: { tipo: TipoGanancia; valor: number } | null
+}
+
+export interface VersionGanancia extends GananciaAsociado {
+  version: number
+  vigenteDesde: string
+  /** `null` = es la vigente. */
+  vigenteHasta: string | null
+  creadoPor: string
+}
+
+export interface ProductoAsociados {
+  id: string
+  nombre: string
+  descripcion: string | null
+  categoria: { clave: string; nombre: string }
+  familia: string
+  enTienda: boolean
+  precioVenta: number
+  costoBase: number
+  /** `null` = sin configurar: no se ofrece a los asociados. */
+  ganancia: GananciaAsociado | null
+  requiereInventario: boolean
+  permiteAsignacion: boolean
+  requiereFondeo: boolean
+  activo: boolean
 }
 
 /** Una familia del catálogo, tal como la administra el negocio. */
@@ -615,6 +689,8 @@ export interface Pedido {
    * recoge); `null` si lo surte bodega. Operaciones no lo mueve: lo hace ella.
    */
   deTienda: { id: string; nombre: string } | null
+  /** Lo surte y entrega un asociado: se sigue desde el Centro de Asociados. */
+  surteAsociado: boolean
   /** Copia de la dirección del pedido; `null` si se recoge en tienda. */
   direccion: Record<string, unknown> | null
   /**
@@ -737,6 +813,8 @@ export interface BloqueoPaso {
     | 'PAGO_NO_CUBIERTO'
     /** Lo surte una tienda desde su PDV: en Operaciones sale con candado. */
     | 'PEDIDO_DE_TIENDA'
+    /** Lo surte un asociado desde su panel. */
+    | 'PEDIDO_DE_ASOCIADO'
   mensaje: string
 }
 
@@ -2346,4 +2424,498 @@ export interface ExistenciaTienda {
    * aquí. El «Habilitar» de Productos es el de bodega y no la toca.
    */
   habilitado: boolean
+}
+
+// ------------------------------------------------------------------
+// Centro de Asociados: registro, cobertura y selección
+// ------------------------------------------------------------------
+
+export type EstadoAsociado = 'BORRADOR' | 'PENDIENTE' | 'ACTIVO' | 'SUSPENDIDO' | 'RECHAZADO'
+export type EstadoAutorizacion = 'PENDIENTE' | 'AUTORIZADO' | 'RECHAZADO'
+
+export interface PuntoMapa {
+  lat: number
+  lng: number
+}
+
+export interface ColoniaCobertura {
+  nombre: string
+  cp: string | null
+}
+
+export interface ZonaCobertura {
+  id: string
+  nombre: string
+  poligono: PuntoMapa[]
+  /** Solo la manda el panel; al asociado le llegan nada más las activas. */
+  activa?: boolean
+}
+
+export interface CoberturaAsociado {
+  id: string
+  estado: 'PENDIENTE' | 'AUTORIZADA' | 'RECHAZADA' | 'REEMPLAZADA'
+  radio: { centro: PuntoMapa; km: number } | null
+  colonias: ColoniaCobertura[]
+  zonas: ZonaCobertura[]
+  poligonos: PuntoMapa[][]
+  motivo: string | null
+  creadoEn: string
+}
+
+/** `GET /asociado/perfil` y `GET /admin/asociados/registros/:id`. */
+export interface PerfilAsociado {
+  id: string
+  telefono: string
+  estado: EstadoAsociado
+  motivoEstado: string | null
+  nombreCompleto: string | null
+  nombreProveedor: string | null
+  correo: string | null
+  beneficiario: string | null
+  tarjetaEnmascarada: string | null
+  ubicacion:
+    | (PuntoMapa & {
+        direccion: string | null
+        referencia: string | null
+        actualizadaEn: string | null
+      })
+    | null
+  /** La que manda hoy. */
+  cobertura: CoberturaAsociado | null
+  /** La que espera autorización, o la última si se rechazó. */
+  coberturaPropuesta: CoberturaAsociado | null
+  categorias: { clave: string; nombre: string; activo: boolean; estado: EstadoAutorizacion }[]
+  productos: {
+    productoId: string
+    nombre: string
+    categoria: string
+    ganancia: GananciaAsociado | null
+    activo: boolean
+    estado: EstadoAutorizacion
+  }[]
+  /** Lo que falta para mandar la solicitud, ya redactado por la API. */
+  faltantes: string[]
+  fechaRegistro: string
+  solicitadoEn: string | null
+  autorizadoEn: string | null
+}
+
+export interface ProductoOferta {
+  id: string
+  nombre: string
+  descripcion: string | null
+  familia: string
+  ganancia: GananciaAsociado
+  activo: boolean
+  estado: EstadoAutorizacion | null
+}
+
+/** `GET /asociado/oferta`. */
+export interface CategoriaOferta {
+  clave: string
+  nombre: string
+  activo: boolean
+  estado: EstadoAutorizacion | null
+  productos: ProductoOferta[]
+}
+
+export interface ResumenAsociado {
+  id: string
+  nombreCompleto: string | null
+  nombreProveedor: string | null
+  telefono: string
+  estado: EstadoAsociado
+  productos: number
+  porAutorizar: number
+  /** Positivo: la plataforma le debe. Negativo: él le debe. */
+  saldo: number
+  estadoCuenta: EstadoCuentaAsociado
+  fechaRegistro: string
+}
+
+export type EstadoCuentaAsociado = 'NORMAL' | 'ADVERTENCIA' | 'RIESGO_ALTO' | 'BLOQUEO'
+export type PeriodoCuenta = 'mes' | 'mes-pasado' | '7-dias' | 'todo'
+export type EtiquetaMovimiento =
+  | 'GANANCIA'
+  | 'FONDEO'
+  | 'BONIFICACION'
+  | 'COMISION'
+  | 'PAGO_PRODUCTO'
+  | 'COBRO_CLIENTE'
+  | 'COSTO_SERVICIO'
+  | 'AJUSTE'
+  | 'LIQUIDACION'
+  | 'REVERSION'
+
+/** `GET /asociado/cuenta` y `GET /admin/asociados/registros/:id/cuenta`. */
+export interface CuentaAsociado {
+  /** Positivo: la plataforma le debe. Negativo: él le debe. */
+  saldo: number
+  limiteDeuda: number
+  /** Lo que van a restar los pedidos que ya aceptó. */
+  reservado: number
+  /** Los pagos que solicitó y todavía no recibe. */
+  porLiquidar: number
+  /** Cuánto más puede comprometer sin pasar de su límite. */
+  disponible: number
+  /** Porcentaje entero del límite que ocupan su deuda y lo reservado. Puede pasar de 100. */
+  usoLimite: number
+  estado: EstadoCuentaAsociado
+  gananciaAcumulada: number
+  periodo: {
+    /** Bonificaciones más ganancias por operación. */
+    ganancias: number
+    depositado: number
+    bonificaciones: number
+    gananciasOperacion: number
+    otrosAbonos: number
+    cargos: number
+    liquidaciones: number
+  }
+  categorias: {
+    /** `null`: lo que no es de ninguna categoría. */
+    clave: string | null
+    nombre: string
+    ganancias: number
+    cargos: number
+    abonos: number
+    /** Solo donde vende lo suyo: lo que le cobró la plataforma. */
+    comision: number | null
+    operaciones: number
+    pendientes: number
+    completadas: number
+  }[]
+  /** Solo en el panel: el saldo guardado es lo que suma el libro. */
+  cuadra?: boolean
+  /** Solo en el panel: para qué se le recibe un depósito y qué % se bonifica. */
+  fondeables?: { productoId: string; nombre: string; bonificacion: number }[]
+}
+
+export interface MovimientoCuenta {
+  id: string
+  numero: number
+  fecha: string
+  tipo: 'CARGO' | 'ABONO'
+  etiqueta: EtiquetaMovimiento
+  estado: 'CONFIRMADO'
+  concepto: string
+  /** Siempre positivo: el signo lo pone `tipo`. */
+  monto: number
+  saldoAnterior: number
+  saldoNuevo: number
+  categoria: string | null
+  producto: string | null
+  folio: string | null
+  referencia: string | null
+  corrigeA: number | null
+  corregidoPor: number | null
+  /** Solo en el panel. */
+  autor?: string
+}
+
+export interface PaginaMovimientos {
+  movimientos: MovimientoCuenta[]
+  /** Va en `antesDe` para pedir los siguientes; `null` si ya no hay. */
+  siguiente: number | null
+}
+
+export type EstadoFondeo = 'SOLICITADO' | 'VALIDADO' | 'RECHAZADO' | 'REVERTIDO'
+export type EstadoLiquidacion =
+  | 'SOLICITADA'
+  | 'EN_REVISION'
+  | 'APROBADA'
+  | 'EN_PROCESO'
+  | 'PAGADA'
+  | 'RECHAZADA'
+
+/** Un depósito que el asociado avisó. No cuenta hasta que se valida. */
+export interface Fondeo {
+  id: string
+  producto: string
+  monto: number
+  referencia: string
+  estado: EstadoFondeo
+  motivo: string | null
+  creadoEn: string
+  resueltoEn: string | null
+}
+
+/** Un pago que el asociado solicitó de lo que tiene a favor. */
+export interface Liquidacion {
+  id: string
+  folio: string
+  monto: number
+  estado: EstadoLiquidacion
+  beneficiario: string
+  tarjetaEnmascarada: string | null
+  /** De la transferencia, ya pagada. */
+  referencia: string | null
+  motivo: string | null
+  tieneComprobante: boolean
+  creadoEn: string
+  autorizadaEn: string | null
+  pagadaEn: string | null
+}
+
+/** `GET /asociado/solicitudes`. */
+export interface SolicitudesAsociado {
+  /** `disponible` es el saldo menos lo demás, y nunca baja de cero. */
+  retiro: {
+    saldo: number
+    fondeo: number
+    comprometido: number
+    solicitado: number
+    disponible: number
+  }
+  beneficiario: string | null
+  fondeables: { productoId: string; nombre: string; bonificacion: number }[]
+  fondeos: Fondeo[]
+  liquidaciones: Liquidacion[]
+}
+
+interface Atendida {
+  asociado: { id: string; nombre: string; telefono: string }
+  resolvio: string | null
+}
+export type LiquidacionEnPanel = Liquidacion & Atendida
+
+/** `GET /admin/asociados/solicitudes`. */
+export interface BandejaPagos {
+  fondeos: (Fondeo & Atendida)[]
+  liquidaciones: LiquidacionEnPanel[]
+  /** Sin resolver, se estén viendo o no. */
+  pendientes: { fondeos: number; liquidaciones: number }
+}
+
+/** Una tabla que la API ya trae sumada: cada fila, una celda por columna. */
+export interface TablaReporte {
+  columnas: { titulo: string; formato: 'texto' | 'dinero' | 'numero' | 'porcentaje' }[]
+  filas: (string | number | null)[][]
+  total: (string | number | null)[] | null
+}
+
+/** `GET /admin/asociados/reportes`. Sin fechas si es de este momento. */
+export interface ReporteAsociados extends TablaReporte {
+  desde: string | null
+  hasta: string | null
+}
+
+export type ConceptoConciliado = 'depositos' | 'operaciones' | 'liquidaciones' | 'cuentas'
+
+/** `GET /admin/asociados/conciliacion`. */
+export interface ConciliacionAsociados {
+  desde: string
+  hasta: string
+  renglones: {
+    concepto: ConceptoConciliado
+    revisados: number
+    esperado: number
+    enLibro: number
+    diferencias: number
+  }[]
+  diferencias: {
+    concepto: ConceptoConciliado
+    asociado: string
+    /** La referencia del depósito, o el folio del pedido o del pago. */
+    referencia: string
+    problema: string
+    esperado: number
+    enLibro: number
+  }[]
+  banco: TablaReporte
+}
+
+export interface EventoAsociado {
+  id: string
+  accion: string
+  detalle: string | null
+  actor: string
+  rol: string
+  creadoEn: string
+}
+
+export interface EventoCentro extends EventoAsociado {
+  /** Null: es del Centro de Asociados y no de un asociado. */
+  asociado: string | null
+}
+
+export interface PaginaAuditoria {
+  desde: string
+  hasta: string
+  eventos: EventoCentro[]
+  /** Va en `antesDe` para pedir los siguientes; null si ya no hay. */
+  siguiente: number | null
+}
+
+export interface ReglasAsociados {
+  autorizarProductos: boolean
+  autorizarCobertura: boolean
+  /** Cuánto espera un pedido a que alguien lo acepte antes de vencer. */
+  minutosAceptar: number
+}
+
+export type EstadoOrden =
+  | 'NUEVA'
+  | 'DISPONIBLE'
+  | 'ACEPTADA'
+  | 'EN_PROCESO'
+  | 'POR_VALIDAR'
+  | 'COMPLETADA'
+  | 'CANCELADA'
+  | 'RECHAZADA'
+  | 'VENCIDA'
+
+interface OrdenBase {
+  id: string
+  folio: string
+  categoria: string
+  estado: EstadoOrden
+  lineas: { nombre: string; unidad: string; cantidad: number; instrucciones: string | null }[]
+  instrucciones: string | null
+  tiempoEstimado: string | null
+  /** Lo que le queda, ya sin la comisión. */
+  ganancia: number | null
+  /** Lo que vale para el cliente; en una recarga, de cuánto es. */
+  importe: number
+  comision: number
+  /** Es mercancía suya: lo que le queda sale de su venta. */
+  vendeLoSuyo: boolean
+  /** Recarga o pago de servicio: el número o recibo al que va. */
+  cuentaDestino: string | null
+  /** Por qué se canceló, o qué hay que corregir. */
+  motivo: string | null
+  venceEn: string | null
+  creadoEn: string
+}
+
+/** Un pedido como lo ve el asociado. */
+export interface OrdenDelAsociado extends OrdenBase {
+  zona: string | null
+  distanciaKm: number | null
+  /** Solo en los suyos y mientras los atiende. */
+  entrega: {
+    nombre: string | null
+    telefono: string | null
+    direccion: string
+    referencias: string | null
+    lat: number | null
+    lng: number | null
+    porCobrar: number
+  } | null
+  /** Por qué no se puede iniciar o completar todavía. */
+  bloqueo: string | null
+}
+
+/** `GET /asociado/ordenes`; cada acción la devuelve actualizada. */
+export interface PanelOperaciones {
+  disponible: boolean
+  maxOrdenes: number | null
+  ofrecidas: OrdenDelAsociado[]
+  enCurso: OrdenDelAsociado[]
+  historial: OrdenDelAsociado[]
+  /** Pedidos con los que podría, pero que pasarían su límite de deuda. */
+  sinCredito: number
+  operaciones: OperacionDisponible[]
+}
+
+/** Una recarga o un servicio que el asociado pide desde su panel. */
+export interface OperacionDisponible {
+  productoId: string
+  nombre: string
+  categoria: string
+  ganancia: GananciaAsociado
+  /** `null`: el importe lo escribe él. */
+  precio: number | null
+  /** Con cuánto cuenta para pedirla. */
+  disponible: number
+}
+
+/** `POST /asociado/ordenes/operaciones`. */
+export interface SolicitudOperacion {
+  productoId: string
+  importe?: number
+  cuenta: string
+  clave: string
+}
+
+export type FiltroOrdenes =
+  | 'por-atender'
+  | 'disponibles'
+  | 'en-curso'
+  | 'completadas'
+  | 'canceladas'
+
+/** Un pedido de asociados como lo ve el panel. */
+export interface OrdenEnPanel extends OrdenBase {
+  /** Viene de un pedido de la app; si no, se capturó a mano. */
+  dePedido: boolean
+  asociado: { id: string; nombre: string } | null
+  direccion: string
+  contactoNombre: string | null
+  contactoTelefono: string | null
+  referencias: string | null
+  /** Folio del proveedor que ejecutó la recarga o el pago. */
+  referenciaEjecucion: string | null
+}
+
+export interface OrdenDetalle extends OrdenEnPanel {
+  candidatos: {
+    id: string
+    nombre: string
+    distanciaKm: number | null
+    enCurso: number
+    /** Por qué no puede con él; `null` si puede. */
+    motivo: string | null
+    asignacion: 'CANDIDATO' | 'ACEPTADA' | 'RECHAZADA' | 'RETIRADA' | null
+  }[]
+}
+
+/** Lo que se puede capturar a mano: envíos y trámites. */
+export interface ProductoCapturable {
+  id: string
+  nombre: string
+  categoria: string
+  precio: number
+}
+
+/** Un renglón de `GET /asociado/inventario`. */
+export interface ExistenciaAsociado {
+  productoId: string
+  nombre: string
+  categoria: string
+  unidad: string
+  total: number
+  reservado: number
+  disponible: number
+  estado: 'DISPONIBLE' | 'SIN_EXISTENCIA'
+  /** Apagado, su existencia no cuenta ni se edita. */
+  habilitado: boolean
+  actualizadoEn: string | null
+}
+
+/** Un renglón de `GET /admin/asociados/inventario`. */
+export interface ExistenciaGeneral {
+  productoId: string
+  nombre: string
+  categoria: string
+  unidad: string
+  total: number
+  reservado: number
+  disponible: number
+  asociados: {
+    id: string
+    nombre: string
+    total: number
+    reservado: number
+    disponible: number
+    actualizadoEn: string
+  }[]
+}
+
+export interface AsociadoQueOfrece {
+  id: string
+  nombre: string
+  telefono: string
+  activo: boolean
+  estado: EstadoAutorizacion
 }

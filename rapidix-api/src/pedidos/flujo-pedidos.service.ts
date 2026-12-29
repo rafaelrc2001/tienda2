@@ -74,9 +74,10 @@ export const ESTADOS_POR_SURTIR: readonly EstadoPedido[] = [
 
 /**
  * Lo que surte bodega. El pedido que se recoge en una tienda no es de esta
- * pantalla: lo prepara y lo entrega esa tienda desde su PDV.
+ * pantalla: lo prepara y lo entrega esa tienda desde su PDV. El de un asociado
+ * tampoco: se sigue desde el Centro de Asociados.
  */
-const DE_BODEGA: Prisma.PedidoWhereInput = { tiendaId: null };
+const DE_BODEGA: Prisma.PedidoWhereInput = { tiendaId: null, surteAsociado: false };
 
 const WHERE_OPERACIONES: Record<FiltroOperaciones, Prisma.PedidoWhereInput> = {
   [FiltroOperaciones.ACTIVOS]: {
@@ -97,6 +98,8 @@ const WHERE_OPERACIONES: Record<FiltroOperaciones, Prisma.PedidoWhereInput> = {
   [FiltroOperaciones.CANCELADOS]: { ...DE_BODEGA, estadoPago: EstadoPago.CANCELADO },
   [FiltroOperaciones.PENDIENTES]: {
     ...NO_CANCELADO,
+    // No aparta en bodega ni en tienda: sus piezas son del asociado.
+    surteAsociado: false,
     estado: { not: EstadoPedido.ENTREGADO },
   },
 };
@@ -156,6 +159,13 @@ export class FlujoPedidosService {
           statusCode: 409,
           code: 'PEDIDO_DE_TIENDA',
           message: `El pedido ${pedido.folio} se recoge en una tienda: lo prepara y lo entrega esa tienda desde su PDV.`,
+        });
+      }
+      if (pedido.surteAsociado) {
+        throw new ConflictException({
+          statusCode: 409,
+          code: 'PEDIDO_DE_ASOCIADO',
+          message: `El pedido ${pedido.folio} lo surte un asociado: se sigue desde el Centro de Asociados.`,
         });
       }
       const transicion = FlujoPedidosService.exigirAvance(pedido, destino);
@@ -264,6 +274,18 @@ export class FlujoPedidosService {
    */
   static enOperaciones(pedido: PedidoDto): PedidoEnPantallaDto {
     const enPantalla = FlujoPedidosService.enPantalla(pedido);
+    if (pedido.surteAsociado && enPantalla.paso.siguiente) {
+      return {
+        ...enPantalla,
+        paso: {
+          ...enPantalla.paso,
+          bloqueo: {
+            codigo: 'PEDIDO_DE_ASOCIADO',
+            mensaje: 'Lo surte y lo entrega un asociado.',
+          },
+        },
+      };
+    }
     if (!pedido.deTienda || !enPantalla.paso.siguiente) return enPantalla;
     return {
       ...enPantalla,
@@ -331,7 +353,13 @@ export class FlujoPedidosService {
     tx: Prisma.TransactionClient,
     id: string,
   ): Promise<
-    PedidoEnFlujo & { id: string; folio: string; tiendaId: string | null; turnoId: string | null }
+    PedidoEnFlujo & {
+      id: string;
+      folio: string;
+      tiendaId: string | null;
+      turnoId: string | null;
+      surteAsociado: boolean;
+    }
   > {
     await FlujoPedidosService.bloquearFila(tx, id);
     return tx.pedido.findUniqueOrThrow({
@@ -345,6 +373,7 @@ export class FlujoPedidosService {
         metodoPago: true,
         tiendaId: true,
         turnoId: true,
+        surteAsociado: true,
       },
     });
   }

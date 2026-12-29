@@ -319,6 +319,8 @@ const mapaAbierto = ref(false)
 const punto = ref<{ lat: number; lng: number } | null>(null)
 const direccion = ref('')
 const buscandoDireccion = ref(false)
+/** Del pin: hay asociados que cubren por colonia y no por distancia. */
+const zona = ref<{ colonia?: string; cp?: string }>({})
 /** Opcionales: van en el mensaje solo si los llena. */
 const referencia = ref('')
 const recibe = ref('')
@@ -328,6 +330,7 @@ const geocodificador = crearGeocodificador(
     const partes = [campos?.calle, campos?.colonia, campos?.ciudad].filter(Boolean)
     // Sin respuesta quedan las coordenadas: el punto es válido aunque no tenga nombre.
     direccion.value = partes.join(', ') || coordenadas()
+    zona.value = { colonia: campos?.colonia, cp: campos?.cp }
   },
   (ocupado) => {
     buscandoDireccion.value = ocupado
@@ -343,6 +346,7 @@ function moverPunto(nuevo: { lat: number; lng: number }): void {
   punto.value = nuevo
   // La dirección anterior ya no es la del pin: mientras llega la nueva no se enseña.
   direccion.value = coordenadas()
+  zona.value = {}
   geocodificador.buscar(nuevo.lat, nuevo.lng)
 }
 
@@ -395,7 +399,10 @@ const completo = computed(
   () => comanda.value.length > 0 && direccion.value.trim() !== '' && horario.value !== null,
 )
 
-const puedeConfirmar = computed(() => completo.value && total.value !== null)
+/** Mientras se busca la dirección del pin no se sabe ni la calle ni la colonia. */
+const puedeConfirmar = computed(
+  () => completo.value && total.value !== null && !buscandoDireccion.value,
+)
 const enviando = ref(false)
 
 /**
@@ -421,6 +428,7 @@ async function confirmar(): Promise<void> {
         })),
       })),
       direccion: direccion.value.trim(),
+      ...zona.value,
       lat: punto.value?.lat ?? null,
       lng: punto.value?.lng ?? null,
       referencia: referencia.value.trim(),

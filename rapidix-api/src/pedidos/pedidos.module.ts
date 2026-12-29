@@ -15,11 +15,13 @@ import { AdminAlimentosController } from './admin-alimentos.controller';
 import { PedidosAlimentosService } from './pedidos-alimentos.service';
 import { IngresosModule } from '../ingresos/ingresos.module';
 import { TiendasModule } from '../tiendas/tiendas.module';
+import { AsociadosModule } from '../asociados/asociados.module';
 
 @Module({
   // El pago de una cuenta por cobrar deja su renglon en el libro de ingresos.
   // El pedido que se recoge en tienda se valida contra el inventario de esa tienda.
-  imports: [IngresosModule, TiendasModule],
+  // Lo que bodega no puede surtir a domicilio se ofrece a los asociados.
+  imports: [IngresosModule, TiendasModule, AsociadosModule],
   controllers: [
     CarritoController,
     AdminPedidosController,

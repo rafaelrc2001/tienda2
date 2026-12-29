@@ -4,7 +4,8 @@ import type { Request } from 'express';
 import { ROLES_KEY } from './roles.decorator';
 import { SECCION_KEY } from './seccion.decorator';
 import { SOLO_PERSONAL_KEY } from './solo-personal.decorator';
-import { ROL_CLIENTE, RolToken } from './jwt-payload';
+import { PERMITE_ASOCIADO_KEY } from './permite-asociado.decorator';
+import { ROL_ASOCIADO, ROL_CLIENTE, RolToken } from './jwt-payload';
 import { Seccion, tieneAcceso } from './permisos';
 
 @Injectable()
@@ -13,6 +14,15 @@ export class RolesGuard implements CanActivate {
 
   canActivate(context: ExecutionContext): boolean {
     const objetivos = [context.getHandler(), context.getClass()];
+
+    // Antes que nada: el asociado solo entra donde se le abrio (ver el decorador).
+    const quien = context.switchToHttp().getRequest<Request>().user;
+    if (
+      quien?.rol === ROL_ASOCIADO &&
+      !this.reflector.getAllAndOverride<boolean>(PERMITE_ASOCIADO_KEY, objetivos)
+    ) {
+      throw new ForbiddenException('Tu rol no tiene acceso a esta sección');
+    }
 
     const secciones = this.reflector.getAllAndOverride<Seccion[]>(SECCION_KEY, objetivos);
     const rolesPermitidos = this.reflector.getAllAndOverride<RolToken[]>(ROLES_KEY, objetivos);

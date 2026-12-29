@@ -30,7 +30,7 @@ export class AdminProductosController {
 
   @Get()
   listar(@Query() filtros: BuscarProductosDto): Promise<CategoriaConProductos[]> {
-    return this.catalogo.listarAgrupado(filtros);
+    return this.catalogo.listarAgrupado(filtros, true);
   }
 
   @Post()

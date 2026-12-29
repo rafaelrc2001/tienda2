@@ -95,6 +95,7 @@ describe('PedidosAlimentosService.crear', () => {
       prisma as never,
       carrito as never,
       pedidos as never,
+      { asignables: jest.fn(async () => new Set()), bloquear: jest.fn() } as never,
     );
     return { servicio, prisma, carrito, tx, pedidos };
   }
@@ -266,6 +267,26 @@ describe('direccionDeAlimentos', () => {
       lat: 18,
       lng: -92.9,
     });
+  });
+});
+
+describe('direccionDeAlimentos con la colonia del pin', () => {
+  const de = (direccion: string) =>
+    direccionDeAlimentos(
+      { direccion, colonia: 'Centro', cp: '86000', lat: 18, lng: -92.9 },
+      { nombre: 'Ana', telefono: '9211234567' },
+    );
+
+  it('la guarda aparte para la cobertura y no la repite en la calle', () => {
+    expect(de('Juárez 10, Centro, Villahermosa')).toMatchObject({
+      calle: 'Juárez 10, Villahermosa',
+      colonia: 'Centro',
+      cp: '86000',
+    });
+  });
+
+  it('si la linea es solo la colonia, la calle no queda vacia', () => {
+    expect(de('Centro')).toMatchObject({ calle: 'Centro', colonia: 'Centro' });
   });
 });
 

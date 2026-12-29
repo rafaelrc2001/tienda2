@@ -14,12 +14,14 @@ export interface DestinoGuard {
   publica?: boolean
   seccion?: Seccion
   soloCliente?: boolean
+  soloAsociado?: boolean
 }
 
 /** Lo que el guard necesita saber de la sesión. */
 export interface SesionGuard {
   autenticado: boolean
   esCliente: boolean
+  esAsociado?: boolean
   /** Secciones del menú que devolvió `GET /admin/menu`. */
   secciones: readonly Seccion[]
 }
@@ -28,8 +30,9 @@ export type DecisionGuard =
   | { tipo: 'permitir' }
   | { tipo: 'redirigir'; a: string; query?: Record<string, string>; motivo?: string }
 
-/** Inicio de cada rol: el cliente a la app, el personal al panel. */
-export const inicioDe = (esCliente: boolean): string => (esCliente ? '/' : '/admin')
+/** Inicio de cada rol: el cliente a la app, el asociado a su centro, el personal al panel. */
+export const inicioDe = (esCliente: boolean, esAsociado = false): string =>
+  esCliente ? '/' : esAsociado ? '/asociado' : '/admin'
 
 /**
  * Resuelve si se puede entrar a `destino`.
@@ -38,6 +41,15 @@ export const inicioDe = (esCliente: boolean): string => (esCliente ? '/' : '/adm
  * viene del menú que devolvió la API.
  */
 export function decidir(destino: DestinoGuard, sesion: SesionGuard): DecisionGuard {
+  const inicio = inicioDe(sesion.esCliente, sesion.esAsociado)
+
+  // El Centro de Asociados es solo suyo, y él no tiene nada que hacer fuera:
+  // la API le responde 403 en todo lo demás. Sin sesión, `/asociado` cae al login.
+  if (sesion.autenticado && !!destino.soloAsociado !== !!sesion.esAsociado) {
+    const abierta = destino.publica && !destino.soloCliente && destino.nombre !== 'login'
+    if (!abierta) return { tipo: 'redirigir', a: inicio }
+  }
+
   /**
    * Las pantallas de la app de cliente no las ve el personal del negocio.
    *
@@ -53,7 +65,7 @@ export function decidir(destino: DestinoGuard, sesion: SesionGuard): DecisionGua
   if (destino.publica) {
     // Con sesión abierta el login no tiene sentido: se va a su inicio.
     if (destino.nombre === 'login' && sesion.autenticado) {
-      return { tipo: 'redirigir', a: inicioDe(sesion.esCliente) }
+      return { tipo: 'redirigir', a: inicio }
     }
     return { tipo: 'permitir' }
   }

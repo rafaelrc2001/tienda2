@@ -41,7 +41,15 @@ export class CategoriasService {
     if (!limpio) throw new BadRequestException('La categoría no puede ir vacía.');
 
     const existente = await this.buscarPorNombre(limpio);
-    if (existente) return existente;
+    if (existente) {
+      // Las familias de servicio (recargas, tramites...) no llevan mercancia.
+      if (!existente.plataforma.enTienda) {
+        throw new BadRequestException(
+          `Los productos de «${limpio}» se dan de alta en el Centro de Asociados.`,
+        );
+      }
+      return existente.id;
+    }
 
     try {
       const creada = await this.prisma.categoria.create({
@@ -54,18 +62,19 @@ export class CategoriasService {
       // la segunda se cuelga de ella en vez de reventar.
       if (fallo instanceof Prisma.PrismaClientKnownRequestError && fallo.code === 'P2002') {
         const ganadora = await this.buscarPorNombre(limpio);
-        if (ganadora) return ganadora;
+        if (ganadora) return ganadora.id;
       }
       throw fallo;
     }
   }
 
-  private async buscarPorNombre(nombre: string): Promise<string | null> {
-    const fila = await this.prisma.categoria.findFirst({
+  private buscarPorNombre(
+    nombre: string,
+  ): Promise<{ id: string; plataforma: { enTienda: boolean } } | null> {
+    return this.prisma.categoria.findFirst({
       where: { nombre: { equals: nombre, mode: 'insensitive' } },
-      select: { id: true },
+      select: { id: true, plataforma: { select: { enTienda: true } } },
     });
-    return fila?.id ?? null;
   }
 
   /**
@@ -77,6 +86,7 @@ export class CategoriasService {
    */
   async listar(): Promise<CategoriaDto[]> {
     const filas = await this.prisma.categoria.findMany({
+      where: { plataforma: { enTienda: true } },
       orderBy: [{ prioridad: 'asc' }, { nombre: 'asc' }],
       select: {
         id: true,
@@ -125,6 +135,7 @@ export class CategoriasService {
   /** Solo los nombres: es lo que piden los chips de categoria de las campanias. */
   async listarNombres(): Promise<string[]> {
     const filas = await this.prisma.categoria.findMany({
+      where: { plataforma: { enTienda: true } },
       orderBy: { nombre: 'asc' },
       select: { nombre: true },
     });

@@ -40,7 +40,7 @@ const variante = computed<'cliente' | 'admin'>(() => (enAdmin.value ? 'admin' : 
 watch(
   () => auth.autenticado,
   (hay) => {
-    if (hay && destacados.datos === null) destacados.cargar().catch(() => {})
+    if (hay && !auth.esAsociado && destacados.datos === null) destacados.cargar().catch(() => {})
   },
   { immediate: true },
 )
@@ -76,7 +76,7 @@ watch(
     :volver-a="volverA"
     :volver-atras="route.meta.volverAtras === true"
     :sin-nav="route.meta.sinNav === true"
-    :con-drawer="auth.autenticado"
+    :con-drawer="auth.autenticado && !auth.esAsociado"
     :con-carrito="!auth.autenticado || auth.esCliente"
     @menu="ui.abrirDrawer()"
   >

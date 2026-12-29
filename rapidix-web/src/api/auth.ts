@@ -37,6 +37,13 @@ export const apiAuth = {
   }): Promise<RespuestaVerificarCodigo> =>
     http.post('/auth/cliente/verificar-codigo', datos, { sinCierreDeSesion: true }),
 
+  /** Acceso del asociado: su WhatsApp y un código, igual que el cliente. */
+  solicitarCodigoAsociado: (telefono: string): Promise<RespuestaSolicitarCodigo> =>
+    http.post('/auth/asociado/solicitar-codigo', { telefono }, { sinCierreDeSesion: true }),
+
+  verificarCodigoAsociado: (telefono: string, codigo: string): Promise<RespuestaToken> =>
+    http.post('/auth/asociado/verificar-codigo', { telefono, codigo }, { sinCierreDeSesion: true }),
+
   /**
    * Login de cliente sin código, provisional: por el nombre escrito o por el
    * `id` de la sugerencia que se tocó.

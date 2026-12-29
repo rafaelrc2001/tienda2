@@ -189,11 +189,16 @@ const horariosAbiertos = ref(false)
 
 /** Cada cambio va al borrador del pedido; el perfil se actualiza al confirmarlo. */
 function cambiarDireccion(nueva: DireccionEntrega): void {
-  const cambioCp = nueva.cp !== direccion.value?.cp
+  const previa = direccion.value
+  const cambioZona =
+    nueva.cp !== previa?.cp ||
+    nueva.colonia !== previa?.colonia ||
+    nueva.lat !== previa?.lat ||
+    nueva.lng !== previa?.lng
   direccion.value = nueva
   carrito.fijarDireccion(nueva)
-  // El envío podría depender de la zona: con un CP nuevo la API vuelve a calcular (HU-08).
-  if (cambioCp && /^\d{5}$/.test(nueva.cp)) programarRecalculo()
+  // De la zona depende el envío (HU-08) y quién surte: la API vuelve a calcular.
+  if (cambioZona && /^\d{5}$/.test(nueva.cp)) programarRecalculo()
 }
 
 /** A domicilio no se paga sin dirección válida; en tienda no se mira (HU-10). */

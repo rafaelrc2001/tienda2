@@ -1,4 +1,12 @@
-import { Body, Controller, ForbiddenException, HttpCode, HttpStatus, Post } from '@nestjs/common';
+import {
+  Body,
+  ConflictException,
+  Controller,
+  ForbiddenException,
+  HttpCode,
+  HttpStatus,
+  Post,
+} from '@nestjs/common';
 import {
   CarritoService,
   PrevisualizacionCarritoDto,
@@ -92,10 +100,18 @@ export class CarritoController {
     if (usuario.rol !== ROL_CLIENTE) {
       throw new ForbiddenException('Solo un cliente puede aplicar cupones.');
     }
-    const carrito = await this.carrito.resolver(
+    // Sobre lo mismo que ve en su carrito: lo que surte un asociado cuenta, y lo
+    // agotado no suma ni impide usar el cupon con lo demas.
+    const carrito = await this.carrito.resolverTolerante(
       dto.items,
       await this.carrito.tiendaActiva(dto.tiendaId),
     );
-    return this.carrito.validarCupon(usuario.sub, dto.codigo, carrito);
+    if (carrito.disponibles.length === 0) {
+      throw new ConflictException('Ningún producto de tu carrito está disponible.');
+    }
+    return this.carrito.validarCupon(usuario.sub, dto.codigo, {
+      ...carrito,
+      lineas: carrito.disponibles,
+    });
   }
 }

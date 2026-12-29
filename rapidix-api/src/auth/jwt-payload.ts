@@ -6,7 +6,10 @@ import { RolUsuario } from '@prisma/client';
  */
 export const ROL_CLIENTE = 'CLIENTE' as const;
 
-export type RolToken = RolUsuario | typeof ROL_CLIENTE;
+/** Centro de Asociados: ni personal ni cliente. Su `sub` es un id de `asociados`. */
+export const ROL_ASOCIADO = 'ASOCIADO' as const;
+
+export type RolToken = RolUsuario | typeof ROL_CLIENTE | typeof ROL_ASOCIADO;
 
 /**
  * Con que identidad entra un token de rol CLIENTE.
@@ -21,7 +24,7 @@ export type RolToken = RolUsuario | typeof ROL_CLIENTE;
 export type TipoCliente = 'CLIENTE' | 'PROSPECTO';
 
 export interface JwtPayload {
-  /** Id del Usuario (staff), del Cliente o del Prospecto. */
+  /** Id del Usuario (staff), del Cliente, del Prospecto o del Asociado. */
   sub: string;
   rol: RolToken;
   /** Nombre para mostrar; evita una consulta extra en cada peticion. */

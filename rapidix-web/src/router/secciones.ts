@@ -17,4 +17,5 @@ export const RUTA_POR_SECCION: Record<Seccion, string> = {
   'mis-cupones': '/cupones',
   clientes: '/admin/clientes',
   pdv: '/admin/pdv',
+  asociados: '/admin/asociados',
 }

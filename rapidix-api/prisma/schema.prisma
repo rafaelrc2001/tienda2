@@ -275,6 +275,11 @@ model Categoria {
   /// nacen en 99 y caen al final, ordenadas entre ellas por nombre.
   prioridad Int @default(99)
 
+  /// A cual de las categorias de la plataforma pertenece la familia. Nace en
+  /// "tienda": una familia que se crea al dar de alta un producto es mercancia.
+  plataformaClave String              @default("tienda")
+  plataforma      CategoriaPlataforma @relation(fields: [plataformaClave], references: [clave])
+
   creadoEn      DateTime @default(now())
   actualizadoEn DateTime @updatedAt
 
@@ -377,6 +382,38 @@ model Producto {
   /// ahora solo se guarda; el aviso al proveedor esta pendiente.
   proveedorWhatsapp String?
 
+  /// Centro de Asociados (spec 05, 4.1 y 15.2): cuanto gana el asociado por
+  /// este producto y con que reglas se opera. Lo edita solo la empresa.
+  ///
+  /// Esto es lo vigente; cada cambio deja su version en `reglas_comisiones`, y
+  /// los dos se escriben en la misma transaccion (`CatalogoAsociadosService`). Nulos =
+  /// sin configurar: el producto no se ofrece a los asociados.
+  tipoGanancia            TipoGanancia?
+  valorGanancia           Decimal?         @db.Decimal(12, 2)
+  /// Solo con PORCENTAJE: el importe sobre el que se calcula.
+  baseCalculo             BaseCalculo?
+  unidadCalculo           UnidadCalculo?
+  /// Regla de cargo y abono que aplica el motor financiero.
+  modeloFinanciero        String?
+  reglaFinanciera         ReglaFinanciera? @relation(fields: [modeloFinanciero], references: [clave], onDelete: Restrict)
+  /// Lo que la plataforma le cobra al asociado (spec 05, 9.1 y 9.3). Es aparte
+  /// de su ganancia. Nulos los dos = no cobra.
+  tipoComisionPlataforma  TipoGanancia?
+  valorComisionPlataforma Decimal?         @db.Decimal(12, 2)
+
+  requiereInventario Boolean @default(true)
+  /// Si sus pedidos se ofrecen a los asociados. Nace apagado: hasta que alguien
+  /// lo encienda, el producto lo sigue surtiendo el negocio como siempre.
+  permiteAsignacion  Boolean @default(false)
+  requiereFondeo     Boolean @default(false)
+  /// Apagado no se vende ni se ofrece a los asociados, sin borrarlo.
+  activo             Boolean @default(true)
+
+  reglasComision ReglaComision[]
+  asociados      AsociadoProducto[]
+  existenciasAsociados InventarioAsociado[]
+  lineasOrden OrdenAsociadoLinea[]
+
   /// Borrado logico. Un producto que ya aparece en pedidos no puede salir de
   /// la tabla —las lineas lo referencian—, asi que "eliminarlo" es poner esta
   /// fecha: desaparece de la Tienda, del panel, del inventario y del carrito,
@@ -394,9 +431,715 @@ model Producto {
   transferencias    TransferenciaItem[]
   pendientes        PedidoPendiente[]
   lineasAlimentos   PedidoAlimentosItem[]
+  movimientosBilletera MovimientoBilletera[]
+  fondeos Fondeo[]
 
   @@index([categoriaId])
   @@map("productos")
+}
+
+// ============================================================
+// Centro de Asociados (specs/05-centro-de-asociados.md)
+// ============================================================
+
+/// Las categorias de la plataforma: Tienda, Alimentos, Recargas... (spec 05, 1.3).
+///
+/// Van por encima de `Categoria`, que son las familias del catalogo: Carnes y
+/// Abarrotes son familias de "tienda". Es una tabla y no un enum porque el
+/// negocio agrega categorias sin desplegar.
+model CategoriaPlataforma {
+  clave       String  @id
+  nombre      String  @unique
+  descripcion String?
+  orden       Int     @default(99)
+
+  /// Sus productos son mercancia del catalogo de siempre: se dan de alta en
+  /// Productos y salen en la Tienda, la bodega y el carrito. Los de las demas
+  /// (recargas, tramites...) solo existen para el Centro de Asociados.
+  enTienda Boolean @default(false)
+
+  /// Con que nace un producto nuevo de la categoria. Son solo el punto de
+  /// partida: cada producto decide lo suyo.
+  requiereInventario Boolean          @default(false)
+  permiteAsignacion  Boolean          @default(true)
+  requiereFondeo     Boolean          @default(false)
+  modeloPorDefecto   String?
+  modelo             ReglaFinanciera? @relation(fields: [modeloPorDefecto], references: [clave])
+
+  activa Boolean @default(true)
+
+  creadoEn      DateTime @default(now())
+  actualizadoEn DateTime @updatedAt
+
+  familias  Categoria[]
+  asociados AsociadoCategoria[]
+  ordenes   OrdenAsociado[]
+  movimientos MovimientoBilletera[]
+
+  @@map("categorias_plataforma")
+}
+
+/// Como se le paga al asociado (spec 05, 4.2).
+enum TipoGanancia {
+  PORCENTAJE
+  MONTO
+}
+
+/// Sobre que importe se calcula un porcentaje.
+enum BaseCalculo {
+  /// Lo que se opero: la recarga, el recibo, la venta.
+  IMPORTE_OPERACION
+  PRECIO_VENTA
+  COSTO_BASE
+  /// Lo que el asociado deposito (bonificacion de un fondeo).
+  IMPORTE_DEPOSITADO
+}
+
+/// Que se cuenta para reconocer un monto fijo.
+enum UnidadCalculo {
+  OPERACION
+  UNIDAD_ENTREGADA
+  PEDIDO
+  ENTREGA_COMPLETADA
+  TRAMITE
+}
+
+/// Los modelos financieros de la seccion 9: que cargos y abonos deja una
+/// operacion. Cada producto elige el suyo; no lo impone su categoria.
+model ReglaFinanciera {
+  clave       String  @id
+  nombre      String  @unique
+  descripcion String
+  orden       Int     @default(99)
+  activa      Boolean @default(true)
+
+  productos  Producto[]
+  categorias CategoriaPlataforma[]
+
+  @@map("reglas_financieras")
+}
+
+/// Historial de las condiciones comerciales de un producto (spec 05, 4.3).
+///
+/// Solo se escribe: cambiar una comision cierra la version vigente y crea la
+/// siguiente. Una operacion aceptada apunta a la version con la que se acepto.
+/// **Un producto solo tiene una version vigente**: indice unico parcial sobre
+/// `productoId WHERE vigenteHasta IS NULL`, escrito en la migracion.
+model ReglaComision {
+  id         String   @id @default(uuid())
+  /// Restrict: borrar un producto no puede llevarse el historial comercial.
+  productoId String
+  producto   Producto @relation(fields: [productoId], references: [id], onDelete: Restrict)
+  version    Int
+
+  tipoGanancia     TipoGanancia
+  valorGanancia    Decimal       @db.Decimal(12, 2)
+  baseCalculo      BaseCalculo?
+  unidadCalculo    UnidadCalculo
+  /// Congelado como texto: el historial se lee aunque cambie el catalogo.
+  modeloFinanciero String
+
+  tipoComisionPlataforma  TipoGanancia?
+  valorComisionPlataforma Decimal?      @db.Decimal(12, 2)
+
+  vigenteDesde DateTime  @default(now())
+  vigenteHasta DateTime?
+
+  /// Congelado con su nombre y sin llave foranea, como en la bitacora.
+  creadoPorId     String
+  creadoPorNombre String
+
+  lineasOrden OrdenAsociadoLinea[]
+  movimientos MovimientoBilletera[]
+
+  @@unique([productoId, version])
+  @@map("reglas_comisiones")
+}
+
+/// En que va la participacion de un asociado (spec 05, 14.1 y 17).
+enum EstadoAsociado {
+  /// Se registro y todavia no termina sus datos.
+  BORRADOR
+  /// Mando su solicitud: espera al administrador.
+  PENDIENTE
+  ACTIVO
+  SUSPENDIDO
+  /// Se le devolvio con un motivo: corrige y vuelve a mandar.
+  RECHAZADO
+}
+
+/// Lo que elige el asociado y decide el administrador.
+enum EstadoAutorizacion {
+  PENDIENTE
+  AUTORIZADO
+  RECHAZADO
+}
+
+/// Una persona o negocio que ofrece productos en la plataforma (spec 05, 3).
+///
+/// No es un `Usuario` ni un `Cliente`: entra con su WhatsApp y un token de rol
+/// ASOCIADO. El mismo telefono puede ser tambien cliente, con otra sesion.
+model Asociado {
+  id           String         @id @default(uuid())
+  /// WhatsApp a 10 digitos, sin lada: es su acceso.
+  telefono     String         @unique
+  estado       EstadoAsociado @default(BORRADOR)
+  /// Por que se suspendio o se devolvio. Lo lee el asociado.
+  motivoEstado String?
+
+  // Datos generales (3.1). Nulos solo mientras no termina su registro.
+  nombreCompleto  String?
+  nombreProveedor String?
+  correo          String?
+
+  /// Donde opera (5.1). No es su cobertura: esa va en `coberturas_asociados`.
+  lat                    Decimal?  @db.Decimal(10, 7)
+  lng                    Decimal?  @db.Decimal(10, 7)
+  direccion              String?
+  referencia             String?
+  ubicacionActualizadaEn DateTime?
+
+  /// Datos para recibir pagos (3.2). El numero de tarjeta nunca se guarda: aqui
+  /// solo va el token del proveedor de pagos y sus ultimos digitos. Nulos
+  /// mientras no haya proveedor contratado.
+  beneficiario       String?
+  tarjetaToken       String?
+  tarjetaEnmascarada String?
+
+  /// Si hoy recibe ordenes, y cuantas atiende a la vez (7.4). Los mueve el;
+  /// sin tope, `maxOrdenes` es nulo.
+  disponible Boolean @default(true)
+  maxOrdenes Int?
+
+  fechaRegistro DateTime  @default(now())
+  solicitadoEn  DateTime?
+  autorizadoEn  DateTime?
+  actualizadoEn DateTime  @updatedAt
+
+  categorias AsociadoCategoria[]
+  productos  AsociadoProducto[]
+  coberturas CoberturaAsociado[]
+  auditoria  AuditoriaAsociado[]
+  inventario InventarioAsociado[]
+  ordenes      OrdenAsociado[]
+  asignaciones AsignacionPedido[]
+  cuenta       CuentaAsociado?
+  creditos     ReservaCredito[]
+  fondeos      Fondeo[]
+  liquidaciones Liquidacion[]
+  movimientos  MovimientoBilletera[]
+
+  @@index([estado])
+  @@map("asociados")
+}
+
+/// Categoria en la que participa. `activo` lo mueve el asociado; `estado`, el
+/// administrador. Recibe operaciones solo con las dos cosas.
+model AsociadoCategoria {
+  asociadoId        String
+  asociado          Asociado            @relation(fields: [asociadoId], references: [id], onDelete: Cascade)
+  plataformaClave   String
+  plataforma        CategoriaPlataforma @relation(fields: [plataformaClave], references: [clave], onDelete: Restrict)
+  activo            Boolean             @default(true)
+  estado            EstadoAutorizacion  @default(PENDIENTE)
+  fechaSeleccion    DateTime            @default(now())
+  fechaAutorizacion DateTime?
+
+  @@id([asociadoId, plataformaClave])
+  @@map("asociado_categorias")
+}
+
+/// Producto que ofrece (spec 05, 15.3). Mismos dos ejes que la categoria.
+model AsociadoProducto {
+  id                String             @id @default(uuid())
+  asociadoId        String
+  asociado          Asociado           @relation(fields: [asociadoId], references: [id], onDelete: Cascade)
+  productoId        String
+  producto          Producto           @relation(fields: [productoId], references: [id], onDelete: Restrict)
+  activo            Boolean            @default(true)
+  estado            EstadoAutorizacion @default(PENDIENTE)
+  fechaSeleccion    DateTime           @default(now())
+  fechaAutorizacion DateTime?
+
+  @@unique([asociadoId, productoId])
+  @@index([productoId])
+  @@map("asociado_productos")
+}
+
+enum EstadoCobertura {
+  PENDIENTE
+  AUTORIZADA
+  RECHAZADA
+  /// Hubo otra despues. Se conserva como historia.
+  REEMPLAZADA
+}
+
+/// Donde acepta pedidos (spec 05, 5.2): la union de radio, colonias, zonas y
+/// poligonos.
+///
+/// Cada cambio es una fila nueva: la autorizada sigue mandando mientras la
+/// nueva espera. **Una autorizada y una pendiente como mucho por asociado**:
+/// indices unicos parciales en la migracion.
+model CoberturaAsociado {
+  id         String   @id @default(uuid())
+  asociadoId String
+  asociado   Asociado @relation(fields: [asociadoId], references: [id], onDelete: Cascade)
+
+  /// El centro se congela: mudar el establecimiento no puede mover la
+  /// cobertura autorizada sin que alguien la revise.
+  radioKm   Decimal? @db.Decimal(6, 2)
+  centroLat Decimal? @db.Decimal(10, 7)
+  centroLng Decimal? @db.Decimal(10, 7)
+  /// `[{ nombre, cp }]`
+  colonias  Json     @default("[]")
+  zonaIds   String[]
+  /// `[[{ lat, lng }, ...], ...]`
+  poligonos Json     @default("[]")
+
+  estado            EstadoCobertura @default(PENDIENTE)
+  motivo            String?
+  creadoEn          DateTime        @default(now())
+  resueltoEn        DateTime?
+  resueltoPorNombre String?
+
+  @@index([asociadoId, creadoEn])
+  @@map("coberturas_asociados")
+}
+
+/// Zonas que dibuja la empresa para que el asociado solo las elija.
+model ZonaCobertura {
+  id            String   @id @default(uuid())
+  nombre        String   @unique
+  poligono      Json
+  activa        Boolean  @default(true)
+  creadoEn      DateTime @default(now())
+  actualizadoEn DateTime @updatedAt
+
+  @@map("zonas_cobertura")
+}
+
+enum EstadoReserva {
+  RESERVADA
+  /// Se entrego: las piezas salieron del total.
+  ENTREGADA
+  /// Se cancelo antes de entregar: volvieron a estar disponibles.
+  LIBERADA
+}
+
+/// Existencia de un producto con un asociado (spec 05, 6.1). Disponible = total
+/// menos reservado, y no se guarda: se calcula. El CHECK
+/// `inventarios_asociados_saldo_check` impide reservar mas de lo que hay.
+model InventarioAsociado {
+  asociadoId    String
+  asociado      Asociado @relation(fields: [asociadoId], references: [id], onDelete: Cascade)
+  productoId    String
+  producto      Producto @relation(fields: [productoId], references: [id], onDelete: Restrict)
+  total         Int      @default(0)
+  reservado     Int      @default(0)
+  actualizadoEn DateTime @default(now()) @updatedAt
+
+  reservas ReservaInventario[]
+
+  @@id([asociadoId, productoId])
+  @@index([productoId])
+  @@map("inventarios_asociados")
+}
+
+/// Unidades comprometidas en un pedido. El indice parcial
+/// `reservas_inventario_una_por_pedido` solo admite una viva por pedido y producto.
+model ReservaInventario {
+  id         String             @id @default(uuid())
+  asociadoId String
+  productoId String
+  inventario InventarioAsociado @relation(fields: [asociadoId, productoId], references: [asociadoId, productoId], onDelete: Cascade)
+  pedidoId   String
+  pedido     Pedido             @relation(fields: [pedidoId], references: [id], onDelete: Restrict)
+  cantidad   Int
+  estado     EstadoReserva      @default(RESERVADA)
+  creadoEn   DateTime           @default(now())
+  resueltoEn DateTime?
+
+  @@index([pedidoId])
+  @@index([asociadoId, productoId])
+  @@map("reservas_inventario")
+}
+
+/// En que va una orden (spec 05, 7.2).
+enum EstadoOrden {
+  /// Todavia nadie la puede tomar.
+  NUEVA
+  DISPONIBLE
+  ACEPTADA
+  EN_PROCESO
+  /// Hecho o pedido; falta que la plataforma lo valide o lo ejecute.
+  POR_VALIDAR
+  COMPLETADA
+  CANCELADA
+  /// Todos los que podian tomarla la rechazaron.
+  RECHAZADA
+  /// Nadie la acepto a tiempo.
+  VENCIDA
+}
+
+enum EstadoAsignacion {
+  CANDIDATO
+  ACEPTADA
+  RECHAZADA
+  /// La tuvo y el administrador se la quito.
+  RETIRADA
+}
+
+/// Lo que se le ofrece a los asociados. Viene de un pedido de la app que bodega
+/// no puede surtir, o lo captura el panel (envios y tramites llegan por
+/// WhatsApp). Los datos de la entrega van copiados: la orden se lee sola.
+///
+/// **Un solo asociado la acepta**: indice unico parcial en `asignaciones_pedidos`.
+model OrdenAsociado {
+  id              String              @id @default(uuid())
+  /// El del pedido, o `AS000001` si se capturo a mano.
+  folio           String              @unique
+  plataformaClave String
+  plataforma      CategoriaPlataforma @relation(fields: [plataformaClave], references: [clave], onDelete: Restrict)
+  pedidoId        String?             @unique
+  pedido          Pedido?             @relation(fields: [pedidoId], references: [id], onDelete: Restrict)
+  estado          EstadoOrden         @default(NUEVA)
+  asociadoId      String?
+  asociado        Asociado?           @relation(fields: [asociadoId], references: [id], onDelete: Restrict)
+
+  /// Solo los ve quien la acepto, y mientras la atiende (7.3).
+  contactoNombre   String?
+  contactoTelefono String?
+  direccion        String
+  referencias      String?
+  colonia          String?
+  cp               String?
+  lat              Decimal? @db.Decimal(10, 7)
+  lng              Decimal? @db.Decimal(10, 7)
+
+  instrucciones  String?
+  tiempoEstimado String?
+  /// Lo que le queda: ganancia menos comision, o su venta menos comision.
+  /// Congelada al aceptar (4.3); antes se calcula con la regla vigente.
+  ganancia       Decimal? @db.Decimal(12, 2)
+  /// Por que se cancelo, o que hay que corregir para validarla.
+  motivo         String?
+
+  /// Capturada a mano: si el le cobra al cliente. La de un pedido lo dice su
+  /// forma de pago.
+  cobraAsociado Boolean  @default(false)
+  /// Efectivo que le recibio al cliente, congelado al terminar.
+  cobrado       Decimal? @db.Decimal(12, 2)
+
+  /// Solo recargas y pago de servicios (7.5): la clave que evita pedirla dos
+  /// veces, el numero o contrato al que va y el folio del proveedor.
+  claveOperacion      String? @unique
+  cuentaDestino       String?
+  referenciaEjecucion String?
+
+  venceEn       DateTime?
+  aceptadaEn    DateTime?
+  iniciadaEn    DateTime?
+  completadaEn  DateTime?
+  creadoEn      DateTime  @default(now())
+  actualizadoEn DateTime  @default(now()) @updatedAt
+
+  lineas       OrdenAsociadoLinea[]
+  asignaciones AsignacionPedido[]
+  movimientos  MovimientoBilletera[]
+  reservas     ReservaCredito[]
+
+  @@index([estado, creadoEn])
+  @@index([asociadoId, estado])
+  @@map("ordenes_asociados")
+}
+
+model OrdenAsociadoLinea {
+  id             String          @id @default(uuid())
+  ordenId        String
+  orden          OrdenAsociado   @relation(fields: [ordenId], references: [id], onDelete: Cascade)
+  productoId     String
+  producto       Producto        @relation(fields: [productoId], references: [id], onDelete: Restrict)
+  nombre         String
+  unidad         String
+  cantidad       Int
+  precioUnitario Decimal         @db.Decimal(25, 15)
+  instrucciones  String?
+  /// La version de la ganancia con la que se acepto.
+  reglaId        String?
+  regla          ReglaComision?  @relation(fields: [reglaId], references: [id], onDelete: Restrict)
+  /// Lo que se le abona y lo que se le cobra por ella, congelados al aceptar.
+  ganancia       Decimal?        @db.Decimal(12, 2)
+  comision       Decimal?        @db.Decimal(12, 2)
+
+  @@index([ordenId])
+  @@index([productoId])
+  @@map("ordenes_asociados_lineas")
+}
+
+/// Candidatos de una orden y quien se la quedo.
+model AsignacionPedido {
+  ordenId           String
+  orden             OrdenAsociado    @relation(fields: [ordenId], references: [id], onDelete: Cascade)
+  asociadoId        String
+  asociado          Asociado         @relation(fields: [asociadoId], references: [id], onDelete: Cascade)
+  estado            EstadoAsignacion @default(CANDIDATO)
+  /// Del negocio a la entrega, en linea recta.
+  distanciaKm       Decimal?         @db.Decimal(8, 2)
+  motivo            String?
+  /// Quien la asigno a mano; nulo si el asociado la acepto.
+  asignadoPorNombre String?
+  creadoEn          DateTime         @default(now())
+  resueltoEn        DateTime?
+
+  @@id([ordenId, asociadoId])
+  @@index([asociadoId])
+  @@map("asignaciones_pedidos")
+}
+
+enum TipoMovimientoBilletera {
+  /// Baja el saldo: el asociado le debe a la plataforma.
+  CARGO
+  /// Sube el saldo: la plataforma le debe al asociado.
+  ABONO
+}
+
+enum EtiquetaMovimiento {
+  GANANCIA
+  FONDEO
+  BONIFICACION
+  COMISION
+  PAGO_PRODUCTO
+  /// Dinero de la plataforma que el asociado le cobro al cliente.
+  COBRO_CLIENTE
+  COSTO_SERVICIO
+  AJUSTE
+  LIQUIDACION
+  REVERSION
+}
+
+/// Al libro solo entra lo confirmado; lo que espera vive en su propia tabla.
+enum EstadoMovimientoBilletera {
+  CONFIRMADO
+}
+
+/// Uso del limite de deuda (spec 05, 12.2).
+enum EstadoCuentaAsociado {
+  NORMAL
+  ADVERTENCIA
+  RIESGO_ALTO
+  BLOQUEO
+}
+
+/// La cuenta corriente unica del asociado (spec 05, 8). La abre un trigger al
+/// registrarse. Salvo el limite, todo es proyeccion de `movimientos_billetera`
+/// y solo la escribe `LibroAsociadosService`.
+model CuentaAsociado {
+  id                String               @id @default(uuid())
+  asociadoId        String               @unique
+  asociado          Asociado             @relation(fields: [asociadoId], references: [id], onDelete: Cascade)
+  /// Positivo: la plataforma le debe. Negativo: el le debe.
+  saldoActual       Decimal              @default(0) @db.Decimal(12, 2)
+  limiteDeuda       Decimal              @default(0) @db.Decimal(12, 2)
+  /// Suma de sus `ReservaCredito` vivas. Solo la mueve el libro.
+  reservado         Decimal              @default(0) @db.Decimal(12, 2)
+  /// Suma de sus `Liquidacion` sin cerrar: sigue en el saldo, pero no se puede usar.
+  porLiquidar       Decimal              @default(0) @db.Decimal(12, 2)
+  gananciaAcumulada Decimal              @default(0) @db.Decimal(12, 2)
+  estadoCuenta      EstadoCuentaAsociado @default(NORMAL)
+  actualizadoEn     DateTime             @default(now()) @updatedAt
+
+  @@map("cuentas_asociados")
+}
+
+enum EstadoReservaCredito {
+  RESERVADA
+  /// El pedido se termino: ya son cargos en el libro.
+  APLICADA
+  /// Se devolvio, se retiro o se cancelo.
+  LIBERADA
+}
+
+/// Lo que un pedido aceptado le va a restar a la cuenta al terminarse (spec 05,
+/// 12.4). El indice parcial `reservas_credito_una_por_orden` solo admite una viva.
+model ReservaCredito {
+  id         String               @id @default(uuid())
+  asociadoId String
+  asociado   Asociado             @relation(fields: [asociadoId], references: [id], onDelete: Cascade)
+  ordenId    String
+  orden      OrdenAsociado        @relation(fields: [ordenId], references: [id], onDelete: Cascade)
+  monto      Decimal              @db.Decimal(12, 2)
+  estado     EstadoReservaCredito @default(RESERVADA)
+  creadoEn   DateTime             @default(now())
+  resueltoEn DateTime?
+
+  @@index([asociadoId, estado])
+  @@index([ordenId])
+  @@map("reservas_credito")
+}
+
+enum EstadoFondeo {
+  /// El asociado aviso; todavia no se le acredita nada.
+  SOLICITADO
+  VALIDADO
+  RECHAZADO
+  /// Se valido y luego se corrigio en el libro.
+  REVERTIDO
+}
+
+/// Deposito del asociado para operar (spec 05, 9.2). Sus abonos se ligan por
+/// `clave`: `deposito:<clave>:deposito` y `deposito:<clave>:bonificacion`.
+model Fondeo {
+  id         String       @id @default(uuid())
+  asociadoId String
+  asociado   Asociado     @relation(fields: [asociadoId], references: [id], onDelete: Cascade)
+  productoId String
+  producto   Producto     @relation(fields: [productoId], references: [id], onDelete: Restrict)
+  monto      Decimal      @db.Decimal(12, 2)
+  referencia String
+  estado     EstadoFondeo @default(SOLICITADO)
+  /// Por que no se valido. Lo lee el asociado.
+  motivo     String?
+  clave      String       @unique
+
+  resueltoPorNombre String?
+  creadoEn          DateTime  @default(now())
+  resueltoEn        DateTime?
+
+  @@index([estado, creadoEn])
+  @@index([asociadoId, creadoEn])
+  @@map("fondeos")
+}
+
+enum EstadoLiquidacion {
+  SOLICITADA
+  EN_REVISION
+  APROBADA
+  /// En proceso de pago.
+  EN_PROCESO
+  PAGADA
+  RECHAZADA
+}
+
+/// Pago que solicita el asociado (spec 05, 13). Su importe esta en
+/// `cuentas_asociados.porLiquidar` hasta que se paga o se rechaza; al pagarse
+/// entra al libro con la clave `liquidacion:<id>`.
+model Liquidacion {
+  id         String            @id @default(uuid())
+  /// `LQ000001`.
+  folio      String            @unique
+  asociadoId String
+  asociado   Asociado          @relation(fields: [asociadoId], references: [id], onDelete: Restrict)
+  monto      Decimal           @db.Decimal(12, 2)
+  estado     EstadoLiquidacion @default(SOLICITADA)
+
+  /// A quien se paga, copiado al solicitar.
+  beneficiario       String
+  tarjetaEnmascarada String?
+  clave              String  @unique
+  /// De la transferencia.
+  referencia         String?
+  motivo             String?
+
+  autorizadaPorNombre String?
+  autorizadaEn        DateTime?
+  pagadaPorNombre     String?
+  pagadaEn            DateTime?
+  creadoEn            DateTime  @default(now())
+  actualizadoEn       DateTime  @default(now()) @updatedAt
+
+  comprobante ComprobanteLiquidacion?
+
+  @@index([estado, creadoEn])
+  @@index([asociadoId, creadoEn])
+  @@map("liquidaciones")
+}
+
+/// No va en `imagenes` porque esa tabla se sirve sin sesion.
+model ComprobanteLiquidacion {
+  liquidacionId String      @id
+  liquidacion   Liquidacion @relation(fields: [liquidacionId], references: [id], onDelete: Cascade)
+  contentType   String
+  datos         Bytes
+  creadoEn      DateTime    @default(now())
+
+  @@map("comprobantes_liquidaciones")
+}
+
+/// El libro (spec 05, 10). Un trigger impide modificar o borrar renglones: se
+/// corrigen con otro de etiqueta REVERSION que apunta al original.
+model MovimientoBilletera {
+  id         String                  @id @default(uuid())
+  /// El orden en que entraron. La fecha puede empatar.
+  numero     Int                     @unique @default(autoincrement())
+  asociadoId String
+  asociado   Asociado                @relation(fields: [asociadoId], references: [id], onDelete: Restrict)
+  tipo       TipoMovimientoBilletera
+  etiqueta   EtiquetaMovimiento
+  concepto   String
+  /// Siempre positivo: el signo lo pone `tipo`.
+  monto         Decimal                   @db.Decimal(12, 2)
+  moneda        String                    @default("MXN")
+  saldoAnterior Decimal                   @db.Decimal(12, 2)
+  saldoNuevo    Decimal                   @db.Decimal(12, 2)
+  estado        EstadoMovimientoBilletera @default(CONFIRMADO)
+
+  plataformaClave String?
+  plataforma      CategoriaPlataforma? @relation(fields: [plataformaClave], references: [clave], onDelete: Restrict)
+  productoId      String?
+  producto        Producto?            @relation(fields: [productoId], references: [id], onDelete: Restrict)
+  pedidoId        String?
+  pedido          Pedido?              @relation(fields: [pedidoId], references: [id], onDelete: Restrict)
+  /// Un mandado o un tramite capturado a mano no tiene pedido, pero si orden.
+  ordenId         String?
+  orden           OrdenAsociado?       @relation(fields: [ordenId], references: [id], onDelete: Restrict)
+
+  /// Bancaria o externa.
+  referencia         String?
+  movimientoOrigenId String?              @unique
+  movimientoOrigen   MovimientoBilletera? @relation("Reversion", fields: [movimientoOrigenId], references: [id], onDelete: Restrict)
+  reversion          MovimientoBilletera? @relation("Reversion")
+
+  /// Con que se calculo (10.3).
+  baseCalculo   Decimal?       @db.Decimal(12, 2)
+  porcentaje    Decimal?       @db.Decimal(12, 2)
+  valorComision Decimal?       @db.Decimal(12, 2)
+  reglaId       String?
+  regla         ReglaComision? @relation(fields: [reglaId], references: [id], onDelete: Restrict)
+
+  claveIdempotencia String    @unique
+  /// Usuario o proceso, congelado con su nombre como en la bitacora.
+  actorId           String
+  actorNombre       String
+  fecha             DateTime  @default(now())
+  confirmadoEn      DateTime  @default(now())
+  liquidadoEn       DateTime?
+
+  @@index([asociadoId, numero])
+  @@index([asociadoId, fecha])
+  @@index([ordenId])
+  @@index([pedidoId])
+  @@map("movimientos_billetera")
+}
+
+/// Quien cambio que de un asociado, y cuando. Solo se escribe. El actor va
+/// congelado y sin llave foranea, como en la bitacora de pedidos.
+model AuditoriaAsociado {
+  id          String    @id @default(uuid())
+  /// El orden exacto en que pasaron.
+  numero      Int       @unique @default(autoincrement())
+  /// Null: es del centro (una zona, una regla, un producto), no de un asociado.
+  asociadoId  String?
+  asociado    Asociado? @relation(fields: [asociadoId], references: [id], onDelete: Restrict)
+  accion      String
+  detalle     String?
+  actorId     String
+  actorNombre String
+  actorRol    String
+  creadoEn    DateTime @default(now())
+
+  @@index([asociadoId, creadoEn])
+  @@index([creadoEn])
+  @@map("auditoria_asociados")
 }
 
 /// Pestana de la pantalla Alimentos Preparados. Catalogo cerrado: cada una tiene
@@ -1088,10 +1831,16 @@ model Pedido {
   /// Las rutas de cobranza en que ha ido. La viva es la de `salidaEn` null.
   rutasCxc    RutaCxcPedido[]
   pendientes  PedidoPendiente[]
+  /// Bodega no tenia todo y lo surte y entrega un asociado (spec 05, 7): no
+  /// aparta en bodega ni pasa por Operaciones ni Rutas. Lo lleva su orden.
+  surteAsociado    Boolean             @default(false)
+  ordenAsociado    OrdenAsociado?
+  reservasAsociado ReservaInventario[]
   /// Su CFDI, que puede cubrir tambien otros pedidos (el punto de venta los
   /// consolida). Uno como maximo por pedido: es una sola columna.
   facturaId   String?
   factura     Factura? @relation(fields: [facturaId], references: [id], onDelete: SetNull)
+  movimientosBilletera MovimientoBilletera[]
 
   @@index([clienteId, creadoEn])
   @@index([facturaId])
@@ -2097,6 +2846,14 @@ model ConfiguracionNegocio {
   /// la principal.
   cuentaSecundariaId String?
   cuentaSecundaria   CuentaBancaria? @relation("CuentaSecundaria", fields: [cuentaSecundariaId], references: [id], onDelete: Restrict)
+
+  /// Centro de Asociados (spec 05, 3.3 y 5.3): si lo que el asociado elige o
+  /// cambia espera el visto bueno del administrador. Apagado, un asociado ya
+  /// activo lo ve aplicado al momento; el alta siempre se autoriza.
+  asociadosAutorizarProductos Boolean @default(true)
+  asociadosAutorizarCobertura Boolean @default(true)
+  /// Minutos que una orden espera a que alguien la acepte antes de vencer.
+  asociadosMinutosAceptar     Int     @default(60)
 
   // Los datos fiscales del negocio viven en `RazonSocial`: puede haber varias.
 
